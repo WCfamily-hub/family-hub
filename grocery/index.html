@@ -174,6 +174,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
         <button data-v="costco" aria-pressed="false">Costco</button>
       </span>
       <label class="remember"><input type="checkbox" id="addStaple"> Remember this item</label>
+      <label class="remember"><input type="checkbox" id="addFuture"> For a future trip</label>
     </div>
   </section>
 
@@ -189,6 +190,15 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       <span class="seg" data-role="filterMode" id="storeFilterMode" hidden></span>
     </div>
     <div id="activeList"></div>
+  </section>
+
+  <section class="card">
+    <div class="gothead">
+      <p class="eyebrow" style="margin:0" id="futureEyebrow">For a future trip</p>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="futureToggle">Show</button>
+    </div>
+    <div id="futureBody" hidden></div>
   </section>
 
   <section class="card">
@@ -306,6 +316,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     storeFilter: 'all',
     storeFilterMode: 'plus',
     gotOpen: false,
+    futureOpen: false,
     editId: null,
     addStore: 'any'
   };
@@ -351,7 +362,8 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   function saveLocal(){
     try{
       localStorage.setItem(LS, JSON.stringify({
-        items: state.items, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode, gotOpen: state.gotOpen
+        items: state.items, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode,
+        gotOpen: state.gotOpen, futureOpen: state.futureOpen
       }));
     }catch(e){}
   }
@@ -363,6 +375,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       if(p.storeFilter) state.storeFilter = p.storeFilter;
       if(p.storeFilterMode) state.storeFilterMode = p.storeFilterMode;
       if(typeof p.gotOpen === 'boolean') state.gotOpen = p.gotOpen;
+      if(typeof p.futureOpen === 'boolean') state.futureOpen = p.futureOpen;
     }catch(e){}
   }
   function persist(){
@@ -399,10 +412,10 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   }
 
   /* ---------------- mutations ---------------- */
-  function addItem(name, store, staple){
+  function addItem(name, store, staple, future){
     state.items.push({
       id: uid(), name: name, section: guessSection(name), store: store,
-      staple: !!staple, checked: false, checkedAt: null
+      staple: !!staple, future: !!future, checked: false, checkedAt: null
     });
     persist(); renderAll();
   }
@@ -470,6 +483,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       +   '<label class="seglab">Section <select data-field="section">'+secOpts+'</select></label>'
       +   '<label class="seglab">Store <select data-field="store">'+storeOpts+'</select></label>'
       +   '<label class="remember"><input type="checkbox" data-field="staple"'+(it.staple?' checked':'')+'> Remember this item</label>'
+      +   '<label class="remember"><input type="checkbox" data-field="future"'+(it.future?' checked':'')+'> For a future trip</label>'
       + '</div>'
       + '<div class="fa">'
       +   '<button type="button" class="btn ghost" data-editclose="1">Close</button>'
@@ -479,13 +493,38 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 
   function renderActive(){
     var host = document.getElementById('activeList');
-    var unchecked = state.items.filter(function(it){ return !it.checked && visibleByStore(it); });
+    var unchecked = state.items.filter(function(it){ return !it.checked && !it.future && visibleByStore(it); });
     if(!unchecked.length){
       host.innerHTML = '<p class="empty">Nothing needed right now'+storeFilterSuffix()+'.</p>';
       return;
     }
     var bySection = {};
     unchecked.forEach(function(it){ (bySection[it.section] = bySection[it.section] || []).push(it); });
+    var html = '';
+    SECTION_ORDER.forEach(function(sec){
+      var list = bySection[sec];
+      if(!list || !list.length) return;
+      list.sort(function(a,b){ return a.name.localeCompare(b.name); });
+      html += '<p class="seclabel">'+SECTION_LABEL[sec]+'</p>'
+        + '<ul class="glist">' + list.map(function(it){ return itemRowHTML(it, true); }).join('') + '</ul>';
+    });
+    host.innerHTML = html;
+    wireRows(host);
+  }
+
+  function renderFuture(){
+    document.getElementById('futureToggle').textContent = state.futureOpen ? 'Hide' : 'Show';
+    document.getElementById('futureBody').hidden = !state.futureOpen;
+    var host = document.getElementById('futureBody');
+    var future = state.items.filter(function(it){ return !it.checked && it.future && visibleByStore(it); });
+    if(!future.length){
+      host.innerHTML = '<p class="empty">Nothing saved for later yet.</p>';
+      document.getElementById('futureEyebrow').textContent = 'For a future trip';
+      return;
+    }
+    document.getElementById('futureEyebrow').textContent = 'For a future trip (' + future.length + ')';
+    var bySection = {};
+    future.forEach(function(it){ (bySection[it.section] = bySection[it.section] || []).push(it); });
     var html = '';
     SECTION_ORDER.forEach(function(sec){
       var list = bySection[sec];
@@ -551,6 +590,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       panel.querySelector('[data-field="section"]').addEventListener('change', function(){ updateItem(id, {section:this.value}); });
       panel.querySelector('[data-field="store"]').addEventListener('change', function(){ updateItem(id, {store:this.value}); });
       panel.querySelector('[data-field="staple"]').addEventListener('change', function(){ updateItem(id, {staple:this.checked}); });
+      panel.querySelector('[data-field="future"]').addEventListener('change', function(){ updateItem(id, {future:this.checked}); });
       panel.querySelector('[data-editclose]').addEventListener('click', function(e){
         e.stopPropagation(); state.editId = null; renderAll();
       });
@@ -580,6 +620,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   function renderAll(){
     paintSegs();
     renderActive();
+    renderFuture();
     renderGot();
   }
 
@@ -590,9 +631,11 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     var name = input.value.trim();
     if(!name) return;
     var staple = document.getElementById('addStaple').checked;
-    addItem(name, state.addStore, staple);
+    var future = document.getElementById('addFuture').checked;
+    addItem(name, state.addStore, staple, future);
     input.value = '';
     document.getElementById('addStaple').checked = false;
+    document.getElementById('addFuture').checked = false;
     input.focus();
   });
   document.getElementById('addStore').addEventListener('click', function(e){
@@ -609,6 +652,9 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   });
   document.getElementById('gotToggle').addEventListener('click', function(){
     state.gotOpen = !state.gotOpen; saveLocal(); renderGot();
+  });
+  document.getElementById('futureToggle').addEventListener('click', function(){
+    state.futureOpen = !state.futureOpen; saveLocal(); renderFuture();
   });
 
   loadLocal();
