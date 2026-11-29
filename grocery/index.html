@@ -277,10 +277,10 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   var LS = 'grocery-list:v1';
   var STALE_DAYS = 90;
   var STORE_LABEL = {any:'Any store', target:'Target', tj:'Trader Joe’s', costco:'Costco'};
-  var SECTION_ORDER = ['produce','meat','dairy','bakery','frozen','pantry','household','other'];
+  var SECTION_ORDER = ['produce','meat','dairy','bakery','frozen','beverages','pantry','household','other'];
   var SECTION_LABEL = {
     produce:'Produce', meat:'Meat & Seafood', dairy:'Dairy', bakery:'Bakery',
-    frozen:'Frozen', pantry:'Dry Goods & Pantry', household:'Household', other:'Other'
+    frozen:'Frozen', beverages:'Beverages', pantry:'Dry Goods & Pantry', household:'Household', other:'Other'
   };
   /* first keyword match wins; order matters (e.g. "frozen pizza" should read as frozen, not pantry) */
   var SECTION_KEYWORDS = [
@@ -292,6 +292,8 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       'ground beef','meat']],
     ['dairy', ['milk','cheese','yogurt','butter','cream','egg']],
     ['bakery', ['bread','bagel','roll','tortilla','bun','muffin','baguette']],
+    ['beverages', ['water','sparkling water','seltzer','soda','pop','juice','lemonade','ginger ale',
+      'kombucha','gatorade','sports drink','soft drink']],
     ['pantry', ['rice','pasta','noodle','beans','cereal','flour','sugar','oil','vinegar','sauce','canned',
       'soup','cracker','chips','snack','coffee','tea','nuts','oats','jam','honey','spice']],
     ['household', ['paper towel','toilet paper','soap','detergent','trash bag','foil','wrap','sponge',
