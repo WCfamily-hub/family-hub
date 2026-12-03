@@ -95,12 +95,13 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 .store-chip[data-store="tj"]{color:var(--tj);background:var(--tj-tint)}
 .store-chip[data-store="costco"]{color:var(--costco);background:var(--costco-tint)}
 .boughton{font-weight:700;font-size:.72rem;color:var(--ink-muted)}
-.futuremark{display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:.72rem;color:var(--ink-muted);
-  cursor:pointer;user-select:none;margin-top:6px;padding-left:38px}
-.futuremark input{width:14px;height:14px;accent-color:var(--sun-deep);flex:none}
 .gitem.futured{opacity:.6}
+.futurehint{display:flex;align-items:center;gap:7px;font-weight:700;font-size:.78rem;color:var(--ink-muted);margin:0 0 12px}
+.futurehint svg{width:15px;height:15px;flex:none}
 .gacts{display:flex;align-items:center;gap:4px;flex:none}
 .iconbtn{border:none;background:transparent;color:var(--ink-muted);cursor:pointer;font-size:1rem;line-height:1;padding:5px 7px;border-radius:8px}
+.iconbtn.futurebtn svg{width:17px;height:17px;display:block}
+.iconbtn.futurebtn.on{color:var(--sun-deep)}
 .iconbtn:hover{color:var(--ink);background:var(--paper)}
 
 .editpanel{margin-top:10px;padding-top:10px;border-top:1.5px dashed var(--line);display:flex;flex-direction:column;gap:10px}
@@ -193,6 +194,10 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       </span>
       <span class="seg" data-role="filterMode" id="storeFilterMode" hidden></span>
     </div>
+    <p class="futurehint">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/></svg>
+      marks something for a future trip — it'll gray out and stay out of the way until then
+    </p>
     <div id="activeList"></div>
   </section>
 
@@ -329,6 +334,11 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     return MONTHS[d.getMonth()]+' '+d.getDate();
   }
   function escapeHTML(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function futureSVG(on){
+    if(on) return '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/>'
+      + '<path d="M7 12.3l3.2 3.2L17 8.3" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/></svg>';
+  }
 
   var toastEl = null, toastTimer = null;
   function toast(msg){
@@ -459,11 +469,11 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       +     (it.checked && !it.staple ? '<span class="boughton">Got it '+shortDate(it.checkedAt)+'</span>' : '')
       +   '</span>'
       +   '<span class="gacts">'
+      +     '<button class="iconbtn futurebtn'+(it.future?' on':'')+'" data-future="'+it.id+'" title="For a future trip" aria-label="'+(it.future?'No longer':'Mark')+' for a future trip: '+escapeHTML(it.name)+'">'+futureSVG(it.future)+'</button>'
       +     (showEdit ? '<button class="iconbtn" data-edit="'+it.id+'" title="Edit" aria-label="Edit '+escapeHTML(it.name)+'">✎</button>' : '')
       +     '<button class="iconbtn" data-del="'+it.id+'" title="Remove" aria-label="Remove '+escapeHTML(it.name)+'">×</button>'
       +   '</span>'
       + '</div>'
-      + '<label class="futuremark"><input type="checkbox" data-future="'+it.id+'"'+(it.future?' checked':'')+'> For a future trip</label>'
       + (open ? editPanelHTML(it) : '')
       + '</li>';
   }
@@ -555,9 +565,10 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       });
     });
     host.querySelectorAll('[data-future]').forEach(function(el){
-      el.addEventListener('change', function(e){
+      el.addEventListener('click', function(e){
         e.stopPropagation();
-        updateItem(el.dataset.future, { future: el.checked });
+        var it = state.items.filter(function(x){ return x.id === el.dataset.future; })[0];
+        updateItem(el.dataset.future, { future: it ? !it.future : true });
       });
     });
     var panel = host.querySelector('[data-editpanel]');
