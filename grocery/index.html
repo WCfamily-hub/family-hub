@@ -7,7 +7,7 @@
 :root{
   --ground-top:#E9EFFC;--ground-bot:#FFF4DE;--paper:#FFFFFF;--paper-tint:#F5F8FF;
   --ink:#1E2350;--ink-soft:#5C6396;--ink-muted:#8B92C0;--line:#CFD9F2;--grid:#E6EBF8;
-  --sun:#FFC13B;--sun-deep:#EE9B14;--good:#0ca30c;
+  --sun:#FFC13B;--sun-deep:#EE9B14;--good:#0ca30c;--remember:#7B3FC4;
   --target:#D64545;--target-tint:#FBE4E4;--tj:#E08A2E;--tj-tint:#FBECD8;--costco:#2E6FE0;--costco-tint:#E1EAFC;
   --shadow:0 10px 30px rgba(30,35,80,.10);
 }
@@ -15,7 +15,7 @@
   :root:not([data-theme="light"]){
     --ground-top:#0D1233;--ground-bot:#241E38;--paper:#191F45;--paper-tint:#141A3B;
     --ink:#EEF2FF;--ink-soft:#A6AFDF;--ink-muted:#7E86B8;--line:#333C74;--grid:#2A3260;
-    --sun:#FFCE5C;--sun-deep:#FFB021;--good:#3ecb3e;
+    --sun:#FFCE5C;--sun-deep:#FFB021;--good:#3ecb3e;--remember:#C29BF5;
     --target:#F07575;--target-tint:#3A2222;--tj:#F0AC63;--tj-tint:#3A2E18;--costco:#6FA0F5;--costco-tint:#1C2C4A;
     --shadow:0 10px 30px rgba(0,0,0,.32);
   }
@@ -23,7 +23,7 @@
 :root[data-theme="dark"]{
   --ground-top:#0D1233;--ground-bot:#241E38;--paper:#191F45;--paper-tint:#141A3B;
   --ink:#EEF2FF;--ink-soft:#A6AFDF;--ink-muted:#7E86B8;--line:#333C74;--grid:#2A3260;
-  --sun:#FFCE5C;--sun-deep:#FFB021;--good:#3ecb3e;
+  --sun:#FFCE5C;--sun-deep:#FFB021;--good:#3ecb3e;--remember:#C29BF5;
   --target:#F07575;--target-tint:#3A2222;--tj:#F0AC63;--tj-tint:#3A2E18;--costco:#6FA0F5;--costco-tint:#1C2C4A;
   --shadow:0 10px 30px rgba(0,0,0,.32);
 }
@@ -96,6 +96,12 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 .store-chip[data-store="costco"]{color:var(--costco);background:var(--costco-tint)}
 .boughton{font-weight:700;font-size:.72rem;color:var(--ink-muted)}
 .gitem.futured{opacity:.6}
+/* remembered items get their own color in both lists; a remembered item set
+   aside for a future trip uses a lighter shade of it instead of graying out */
+.gitem.staple .gname{color:var(--remember)}
+.gitem.staple.checked .gname{color:color-mix(in srgb, var(--remember) 75%, var(--paper-tint))}
+.gitem.staple.futured{opacity:1}
+.gitem.staple.futured .gname{color:color-mix(in srgb, var(--remember) 45%, var(--paper-tint))}
 .futurehint{display:flex;align-items:center;gap:7px;font-weight:700;font-size:.78rem;color:var(--ink-muted);margin:0 0 12px}
 .futurehint svg{width:15px;height:15px;flex:none}
 .gacts{display:flex;align-items:center;gap:4px;flex:none}
@@ -531,7 +537,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 
   function itemRowHTML(it, showEdit){
     var open = state.editId === it.id;
-    return '<li class="gitem'+(it.checked?' checked':'')+(it.future&&!it.checked?' futured':'')+'" data-id="'+it.id+'">'
+    return '<li class="gitem'+(it.checked?' checked':'')+(it.staple?' staple':'')+(it.future&&!it.checked?' futured':'')+'" data-id="'+it.id+'">'
       + '<div class="grow">'
       +   '<button class="gbox" data-toggle="'+it.id+'" aria-label="Mark '+escapeHTML(it.name)+(it.checked?' not gotten':' gotten')+'">'
       +     '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4,13 9,18 20,5"/></svg>'
