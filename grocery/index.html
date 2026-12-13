@@ -224,7 +224,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
   import {
-    getFirestore, doc, setDoc, onSnapshot
+    getFirestore, doc, setDoc, onSnapshot, runTransaction
   } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
   import {
     getAuth, signInAnonymously, onAuthStateChanged
@@ -249,6 +249,16 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
         var ref = doc(firestore, path);
         return {
           set: function(data){ return setDoc(ref, data); },
+          /* read-modify-write against the latest server copy, so two devices
+             editing at once merge instead of one overwriting the other */
+          update: function(fn){
+            return runTransaction(firestore, function(tx){
+              return tx.get(ref).then(function(snap){
+                var data = snap.exists() ? snap.data() : {};
+                tx.set(ref, fn(data));
+              });
+            });
+          },
           onSnapshot: function(onNext, onError){
             return onSnapshot(ref, function(snap){
               onNext({ exists: snap.exists(), data: function(){ return snap.data(); } });
@@ -322,7 +332,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     addStore: 'any'
   };
 
-  var db = null, writing = 0, quiet = 0;
+  var db = null, remoteItems = null, pendingOps = [], flushing = false;
 
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
   function pad2(n){ return String(n).padStart(2,'0'); }
@@ -355,14 +365,49 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   }
 
   /* non-staple items that have sat checked off for 90+ days quietly drop off the list */
-  function purgeStale(){
+  function isStale(it, cutoff){
+    return !it.staple && it.checked && it.checkedAt && new Date(it.checkedAt).getTime() < cutoff;
+  }
+  function hasStale(items){
     var cutoff = Date.now() - STALE_DAYS*24*60*60*1000;
-    var before = state.items.length;
-    state.items = state.items.filter(function(it){
-      if(it.staple || !it.checked || !it.checkedAt) return true;
-      return new Date(it.checkedAt).getTime() >= cutoff;
-    });
-    return state.items.length !== before;
+    return items.some(function(it){ return isStale(it, cutoff); });
+  }
+
+  /* Every change is a small operation ("check off X", "mark Y remembered")
+     rather than a copy of the whole list. Each device applies it locally right
+     away, then replays it on top of the latest cloud copy. Previously each
+     save uploaded this device's entire list, so a phone with a slightly
+     stale copy could silently undo another device's changes — e.g. wiping
+     out a "Remember this item" or an item someone just added. */
+  function findItem(items, id){ return items.filter(function(x){ return x.id === id; })[0]; }
+  function applyOp(items, op){
+    var it;
+    switch(op.t){
+      case 'add':
+        if(!findItem(items, op.item.id)) items.push(Object.assign({}, op.item));
+        return items;
+      case 'check':
+        it = findItem(items, op.id);
+        if(it){ it.checked = op.checked; it.checkedAt = op.checkedAt; }
+        return items;
+      case 'update':
+        it = findItem(items, op.id);
+        if(it) Object.assign(it, op.patch);
+        return items;
+      case 'remove':
+        return items.filter(function(x){ return x.id !== op.id; });
+      case 'purge':
+        var cutoff = Date.now() - STALE_DAYS*24*60*60*1000;
+        return items.filter(function(x){ return !isStale(x, cutoff); });
+    }
+    return items;
+  }
+  function cloneItems(items){ return items.map(function(x){ return Object.assign({}, x); }); }
+  function rebuildFromRemote(){
+    if(!remoteItems) return;
+    var items = cloneItems(remoteItems);
+    pendingOps.forEach(function(op){ items = applyOp(items, op); });
+    state.items = items;
   }
 
   /* ---------------- storage ---------------- */
@@ -370,7 +415,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     try{
       localStorage.setItem(LS, JSON.stringify({
         items: state.items, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode,
-        gotOpen: state.gotOpen
+        gotOpen: state.gotOpen, pendingOps: pendingOps
       }));
     }catch(e){}
   }
@@ -382,32 +427,64 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       if(p.storeFilter) state.storeFilter = p.storeFilter;
       if(p.storeFilterMode) state.storeFilterMode = p.storeFilterMode;
       if(typeof p.gotOpen === 'boolean') state.gotOpen = p.gotOpen;
+      if(Array.isArray(p.pendingOps)) pendingOps = p.pendingOps;
     }catch(e){}
   }
-  function persist(){
+  /* apply a change locally now, queue it, and send it to the cloud */
+  function commit(op){
+    state.items = applyOp(state.items, op);
+    pendingOps.push(op);
     saveLocal();
-    if(!db) return;
-    writing++;
-    function done(){ writing = Math.max(0, writing-1); quiet = Date.now()+2000; }
+    renderAll();
+    flush();
+  }
+  /* send queued operations, one at a time and in order; anything that fails
+     (e.g. offline) stays queued and is retried on the next change or reconnect */
+  function flush(){
+    if(!db || flushing || !pendingOps.length) return;
+    flushing = true;
+    var op = pendingOps[0];
+    var p;
     try{
-      db.doc('grocery/list').set({items: state.items, updatedAt: nowISO()})
-        .then(done, function(){ done(); toast('Could not save to your account — kept on this device'); });
-    }catch(e){ done(); }
+      p = db.doc('grocery/list').update(function(data){
+        var items = Array.isArray(data.items) ? cloneItems(data.items) : (remoteItems ? cloneItems(remoteItems) : cloneItems(state.items));
+        return { items: applyOp(items, op), updatedAt: nowISO() };
+      });
+    }catch(e){ p = Promise.reject(e); }
+    p.then(function(){
+      flushing = false;
+      if(pendingOps[0] === op) pendingOps.shift();
+      saveLocal();
+      flush();
+    }, function(){
+      flushing = false;
+      toast('Could not save to your account — kept on this device, will retry');
+    });
   }
   function connect(){
+    var wired = false;
     function wireUp(){
+      if(wired) return; wired = true;
       db = window.__familyDb; markSync(true);
       db.doc('grocery/list').onSnapshot(function(s){
-        if(writing > 0 || Date.now() < quiet) return;
-        if(!s.exists) return;
-        var d = s.data() || {};
-        if(!Array.isArray(d.items)) return;
-        state.items = d.items;
-        if(purgeStale()) persist(); else saveLocal();
+        var d = s.exists ? (s.data() || {}) : {};
+        /* no cloud list yet: seed it with whatever this device has */
+        if(!Array.isArray(d.items)){
+          if(!s.exists && state.items.length){
+            db.doc('grocery/list').set({items: state.items, updatedAt: nowISO()}).catch(function(){});
+          }
+          return;
+        }
+        remoteItems = d.items;
+        rebuildFromRemote();
+        saveLocal();
         renderAll();
+        if(hasStale(state.items) && !pendingOps.some(function(o){ return o.t === 'purge'; })) commit({t:'purge'});
+        else flush();
       }, function(){ toast('Lost the connection to your account — still saving on this device'); });
     }
     window.addEventListener('family-db-ready', wireUp);
+    window.addEventListener('online', function(){ flush(); });
     window.addEventListener('family-db-error', function(){ markSync(false); });
     if(window.__familyDb) wireUp(); else markSync(false);
   }
@@ -419,29 +496,24 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 
   /* ---------------- mutations ---------------- */
   function addItem(name, store, staple, future){
-    state.items.push({
+    commit({t:'add', item:{
       id: uid(), name: name, section: guessSection(name), store: store,
       staple: !!staple, future: !!future, checked: false, checkedAt: null
-    });
-    persist(); renderAll();
+    }});
   }
   function toggleChecked(id){
-    var it = state.items.filter(function(x){ return x.id === id; })[0];
+    var it = findItem(state.items, id);
     if(!it) return;
-    it.checked = !it.checked;
-    it.checkedAt = it.checked ? nowISO() : null;
-    persist(); renderAll();
+    var checked = !it.checked;
+    commit({t:'check', id:id, checked:checked, checkedAt: checked ? nowISO() : null});
   }
   function updateItem(id, patch){
-    var it = state.items.filter(function(x){ return x.id === id; })[0];
-    if(!it) return;
-    Object.assign(it, patch);
-    persist(); renderAll();
+    if(!findItem(state.items, id)) return;
+    commit({t:'update', id:id, patch:patch});
   }
   function removeItem(id){
-    state.items = state.items.filter(function(x){ return x.id !== id; });
     state.editId = null;
-    persist(); renderAll();
+    commit({t:'remove', id:id});
   }
 
   /* ---------------- rendering ---------------- */
@@ -641,7 +713,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   });
 
   loadLocal();
-  if(purgeStale()) persist(); else saveLocal();
+  if(hasStale(state.items)) state.items = applyOp(state.items, {t:'purge'});
   markSync(false);
   renderAll();
   connect();
