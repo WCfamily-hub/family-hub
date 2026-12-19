@@ -32,6 +32,15 @@ h1{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:clamp(1.8rem
 .submit a{color:var(--accent);font-weight:800;text-decoration:none}
 .submit a:hover{text-decoration:underline}
 
+.btn{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:.82rem;padding:8px 16px;
+  border-radius:999px;border:1.5px solid var(--line);background:var(--paper);color:var(--ink-soft);
+  cursor:pointer;margin-left:auto}
+.btn:hover{color:var(--ink);border-color:var(--ink-soft)}
+.editbanner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--paper);
+  border:1.5px dashed var(--line);border-radius:14px;padding:10px 16px;font-weight:700;
+  font-size:.82rem;color:var(--ink-soft);margin:0 0 16px}
+#editSyncNote{color:var(--ink-muted);font-weight:700}
+
 .toc{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 28px}
 .toc a{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:.78rem;
   padding:6px 13px;border-radius:999px;text-decoration:none;color:var(--ink-soft);background:var(--paper);
@@ -45,9 +54,22 @@ h1{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:clamp(1.8rem
 .subhead{font-weight:800;font-size:.76rem;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-muted);margin:16px 0 8px}
 .subhead:first-of-type{margin-top:4px}
 .rlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 16px;margin:0}
+.rlist.editing{grid-template-columns:1fr;gap:6px}
 .rlist a{display:flex;align-items:center;gap:6px;padding:5px 0;text-decoration:none;color:var(--ink);font-weight:700;font-size:.92rem;line-height:1.35}
 .rlist a:hover{color:var(--accent);text-decoration:underline}
 .ext{flex:none;color:var(--ink-muted);font-size:.78em}
+
+.editrow{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.editrow a{flex:1;min-width:0}
+.editctrls{display:flex;align-items:center;gap:4px;flex:none}
+.iconbtn{border:1.5px solid var(--line);background:var(--paper);color:var(--ink-soft);border-radius:8px;
+  width:26px;height:26px;cursor:pointer;font-size:.9rem;line-height:1;display:flex;align-items:center;
+  justify-content:center;padding:0}
+.iconbtn:hover{color:var(--ink);border-color:var(--ink-soft)}
+.iconbtn:disabled{opacity:.3;cursor:default}
+.iconbtn:disabled:hover{color:var(--ink-soft);border-color:var(--line)}
+.movesel{font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:.72rem;border:1.5px solid var(--line);
+  background:var(--paper);color:var(--ink-soft);border-radius:8px;padding:3px 4px;max-width:130px}
 
 .foot{text-align:center;font-weight:700;font-size:.8rem;color:var(--ink-muted);margin-top:20px;line-height:1.6}
 </style>
@@ -62,6 +84,7 @@ h1{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:clamp(1.8rem
       <h1>QED Recipes</h1>
       <p class="sub">Our family's recipe collection</p>
     </div>
+    <button class="btn" id="modeBtn" type="button">Edit mode</button>
   </header>
   <div class="garnish" aria-hidden="true">
     <svg viewBox="0 0 48 48"><path d="M24 6l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#FFC13B" stroke="#EE9B14" stroke-width="2.5" stroke-linejoin="round"/></svg>
@@ -71,20 +94,94 @@ h1{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:clamp(1.8rem
   </div>
   <p class="submit">Have a recipe that might be a good fit? <a href="https://docs.google.com/forms/d/e/1FAIpQLSdW8JB6t-ruWKr73NqcO0EAxe6psDPliTmyxt9txlLf1IBxMA/viewform?usp=header" target="_blank" rel="noopener">Submit it here ↗</a></p>
 
+  <p class="editbanner" id="editBanner" style="display:none">✎ Edit mode is on — use the arrows to reorder a recipe, the dropdown to move it to a different category, or open any recipe to edit its text. <span id="editSyncNote"></span></p>
+
   <nav class="toc" id="toc" aria-label="Categories"></nav>
   <div id="categories"></div>
 
 </div>
 
+<!-- ============ Firebase: shared cross-device storage ============
+     Same family-hub Firebase project the other pages use. Recipe pages
+     stay static files by default; this only stores the current
+     category/ordering overrides made in edit mode, and (per recipe)
+     any edited text, so changes show up for the whole family. -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import {
+    getFirestore, doc, setDoc, onSnapshot, runTransaction
+  } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import {
+    getAuth, signInAnonymously, onAuthStateChanged
+  } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+  var firebaseConfig = {
+    apiKey: "AIzaSyC-3RaR0DtRUHXOs2ZziYw3rcoY0oUMFNA",
+    authDomain: "familyhub-7ce5b.firebaseapp.com",
+    projectId: "familyhub-7ce5b",
+    storageBucket: "familyhub-7ce5b.firebasestorage.app",
+    messagingSenderId: "430624150535",
+    appId: "1:430624150535:web:ee6e142bb4f33d3c9b06a2"
+  };
+
+  var app = initializeApp(firebaseConfig);
+  var firestore = getFirestore(app);
+  var auth = getAuth(app);
+
+  function makeDbShim(){
+    return {
+      doc: function(path){
+        var ref = doc(firestore, path);
+        return {
+          set: function(data){ return setDoc(ref, data); },
+          update: function(fn){
+            return runTransaction(firestore, function(tx){
+              return tx.get(ref).then(function(snap){
+                var data = snap.exists() ? snap.data() : {};
+                tx.set(ref, fn(data));
+              });
+            });
+          },
+          onSnapshot: function(onNext, onError){
+            return onSnapshot(ref, function(snap){
+              onNext({ exists: snap.exists(), data: function(){ return snap.data(); } });
+            }, onError);
+          }
+        };
+      }
+    };
+  }
+
+  onAuthStateChanged(auth, function(user){
+    if(user){
+      window.__familyDb = makeDbShim();
+      window.dispatchEvent(new Event('family-db-ready'));
+    }
+  });
+  signInAnonymously(auth).catch(function(){
+    window.dispatchEvent(new Event('family-db-error'));
+  });
+</script>
+
 <script>
 (function(){
   "use strict";
 
+  var LS = 'family-hub:recipes:v1';
+  var EDIT_PIN = '2220';
+
+  var state = { editMode: false };
+  try {
+    var saved = JSON.parse(localStorage.getItem(LS) || 'null');
+    if(saved && saved.editMode) state.editMode = true;
+  } catch(e){}
+
   /* Each recipe is [title, href]. A relative href (no https://) is a
      migrated recipe living on this site; an absolute href opens the
-     original Google Sites or Weebly page in a new tab. Add more entries
-     here, or move one from "href" to a relative "./slug/" path, as
-     recipes get migrated and reformatted. */
+     original Google Sites or Weebly page in a new tab. In edit mode,
+     recipes can be reordered or moved between categories; that change
+     is saved to Firestore and overrides this hardcoded list for
+     everyone, so this array stays the fallback/seed content. */
   var CATEGORIES = [
     ["Star Recipes", null, [
       ["Focaccia", "./focaccia/"],
@@ -312,26 +409,158 @@ h1{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:clamp(1.8rem
       + '</a>';
   }
 
+  /* Edit-mode row: the normal link, plus reorder arrows and a
+     move-to-category dropdown. catIdx/subIdx/i locate this recipe
+     inside CATEGORIES so the handlers below can find & mutate it. */
+  function recipeRowHTML(title, href, catIdx, subIdx, i, arrLen){
+    var link = linkHTML(title, href);
+    if(!state.editMode) return link;
+    var subAttr = (subIdx === '' || subIdx == null) ? '' : subIdx;
+    var curName = CATEGORIES[catIdx][0];
+    var options = CATEGORIES.map(function(c){
+      return '<option value="'+c[0]+'"'+(c[0]===curName?' selected':'')+'>'+c[0]+'</option>';
+    }).join('');
+    return '<span class="editrow">'
+      + link
+      + '<span class="editctrls">'
+      +   '<button type="button" class="iconbtn" data-up data-cat="'+catIdx+'" data-sub="'+subAttr+'" data-i="'+i+'"'+(i===0?' disabled':'')+' aria-label="Move up">↑</button>'
+      +   '<button type="button" class="iconbtn" data-down data-cat="'+catIdx+'" data-sub="'+subAttr+'" data-i="'+i+'"'+(i===arrLen-1?' disabled':'')+' aria-label="Move down">↓</button>'
+      +   '<select class="movesel" data-cat="'+catIdx+'" data-sub="'+subAttr+'" data-i="'+i+'" aria-label="Move to category">'+options+'</select>'
+      + '</span>'
+      + '</span>';
+  }
+
+  function getContainer(catIdx, subIdx){
+    var cat = CATEGORIES[catIdx];
+    if(subIdx === '' || subIdx == null){
+      if(!cat[2]) cat[2] = [];
+      return cat[2];
+    }
+    return cat[1][Number(subIdx)][1];
+  }
+
+  function reorder(catIdx, subIdx, i, dir){
+    var arr = getContainer(catIdx, subIdx);
+    var j = i + dir;
+    if(j < 0 || j >= arr.length) return;
+    var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+    persistAndRender();
+  }
+
+  function moveToCategory(catIdx, subIdx, i, targetName){
+    var arr = getContainer(catIdx, subIdx);
+    var item = arr[i];
+    if(!item) return;
+    var target = null;
+    for(var k=0;k<CATEGORIES.length;k++){ if(CATEGORIES[k][0] === targetName){ target = CATEGORIES[k]; break; } }
+    if(!target) return;
+    arr.splice(i,1);
+    if(!target[2]) target[2] = [];
+    target[2].push(item);
+    persistAndRender();
+  }
+
+  function persistAndRender(){
+    render();
+    saveToFirestore();
+  }
+
+  var db = null;
+  function saveToFirestore(){
+    if(!db) return;
+    db.doc('recipes/_organization').set({categories: CATEGORIES, updatedAt: new Date().toISOString()}).catch(function(){});
+  }
+
+  function applyOverride(data){
+    if(data && Array.isArray(data.categories) && data.categories.length){
+      CATEGORIES = data.categories;
+      render();
+    }
+  }
+
   var toc = document.getElementById('toc');
   var host = document.getElementById('categories');
-  var html = '';
-  CATEGORIES.forEach(function(cat){
-    var name = cat[0], subs = cat[1], flat = cat[2];
-    var id = slug(name);
-    toc.innerHTML += '<a href="#'+id+'">'+name+'</a>';
-    html += '<section class="catcard"><h2 class="cathead" id="'+id+'">'+(ICONS[name]||'')+'<span>'+name+'</span></h2>';
-    if(flat){
-      html += '<div class="rlist">' + flat.map(function(r){ return linkHTML(r[0], r[1]); }).join('') + '</div>';
-    }
-    if(subs){
-      subs.forEach(function(sub){
-        html += '<p class="subhead">'+sub[0]+'</p><div class="rlist">'
-          + sub[1].map(function(r){ return linkHTML(r[0], r[1]); }).join('') + '</div>';
-      });
-    }
-    html += '</section>';
+  var modeBtn = document.getElementById('modeBtn');
+
+  function render(){
+    var tocHtml = '';
+    var html = '';
+    CATEGORIES.forEach(function(cat, catIdx){
+      var name = cat[0], subs = cat[1], flat = cat[2];
+      var id = slug(name);
+      tocHtml += '<a href="#'+id+'">'+name+'</a>';
+      html += '<section class="catcard"><h2 class="cathead" id="'+id+'">'+(ICONS[name]||'')+'<span>'+name+'</span></h2>';
+      if(flat && flat.length){
+        html += '<div class="rlist'+(state.editMode?' editing':'')+'">' + flat.map(function(r,i){ return recipeRowHTML(r[0], r[1], catIdx, '', i, flat.length); }).join('') + '</div>';
+      }
+      if(subs){
+        subs.forEach(function(sub, subIdx){
+          if(!sub[1] || !sub[1].length) return;
+          html += '<p class="subhead">'+sub[0]+'</p><div class="rlist'+(state.editMode?' editing':'')+'">'
+            + sub[1].map(function(r,i){ return recipeRowHTML(r[0], r[1], catIdx, subIdx, i, sub[1].length); }).join('') + '</div>';
+        });
+      }
+      html += '</section>';
+    });
+    toc.innerHTML = tocHtml;
+    host.innerHTML = html;
+  }
+
+  host.addEventListener('click', function(e){
+    var upBtn = e.target.closest('[data-up]');
+    var downBtn = e.target.closest('[data-down]');
+    if(upBtn && !upBtn.disabled){ reorder(+upBtn.dataset.cat, upBtn.dataset.sub, +upBtn.dataset.i, -1); }
+    else if(downBtn && !downBtn.disabled){ reorder(+downBtn.dataset.cat, downBtn.dataset.sub, +downBtn.dataset.i, 1); }
   });
-  host.innerHTML = html;
+  host.addEventListener('change', function(e){
+    var sel = e.target.closest('.movesel');
+    if(!sel) return;
+    var catIdx = +sel.dataset.cat, subIdx = sel.dataset.sub, i = +sel.dataset.i;
+    var newName = sel.value;
+    if(newName !== CATEGORIES[catIdx][0]) moveToCategory(catIdx, subIdx, i, newName);
+  });
+
+  function updateSyncNote(){
+    var el = document.getElementById('editSyncNote');
+    if(!el) return;
+    el.textContent = db ? '(synced across devices)' : '(not connected — changes here won\u2019t be saved)';
+  }
+
+  function updateModeBtn(){
+    modeBtn.textContent = state.editMode ? 'Exit edit mode' : 'Edit mode';
+    document.getElementById('editBanner').style.display = state.editMode ? '' : 'none';
+    updateSyncNote();
+  }
+
+  function setEditMode(on){
+    state.editMode = on;
+    try { localStorage.setItem(LS, JSON.stringify({editMode: state.editMode})); } catch(e){}
+    updateModeBtn();
+    render();
+  }
+
+  modeBtn.addEventListener('click', function(){
+    if(state.editMode){ setEditMode(false); return; }
+    var pin = window.prompt('Enter the edit password');
+    if(pin === null) return;
+    if(pin.trim() !== EDIT_PIN){ window.alert('That password does not match.'); return; }
+    setEditMode(true);
+  });
+
+  function wireDb(){
+    db = window.__familyDb;
+    updateSyncNote();
+    var unsub = db.doc('recipes/_organization').onSnapshot(function(snap){
+      if(snap.exists) applyOverride(snap.data());
+      if(unsub){ unsub(); unsub = null; }
+    }, function(){});
+  }
+  window.addEventListener('family-db-ready', wireDb);
+  window.addEventListener('family-db-error', function(){ db = null; updateSyncNote(); });
+  if(window.__familyDb) wireDb(); else updateSyncNote();
+
+  updateModeBtn();
+  render();
 })();
 </script>
 </body></html>

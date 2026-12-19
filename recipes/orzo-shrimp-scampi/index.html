@@ -49,6 +49,15 @@ ol.steps b{color:var(--accent);font-weight:800}
 .origlink{margin-top:16px;text-align:center}
 .origlink a{font-weight:800;font-size:.86rem;color:var(--accent);text-decoration:none}
 .origlink a:hover{text-decoration:underline}
+.rbtn{font-family:Arial,Helvetica,sans-serif;font-weight:800;font-size:.82rem;padding:8px 16px;border-radius:999px;border:1.5px solid var(--line);background:var(--paper);color:var(--ink-soft);cursor:pointer}
+.rbtn:hover{color:var(--ink);border-color:var(--ink-soft)}
+.rbtn.ghost{background:transparent}
+.editbtn{margin:8px 0 16px;display:inline-block}
+.editform label{display:block;font-weight:700;font-size:.82rem;color:var(--ink-soft);margin-bottom:12px}
+.editform input,.editform textarea{display:block;width:100%;margin-top:4px;font-size:.95rem;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--paper-tint);color:var(--ink);font-family:Arial,Helvetica,sans-serif;box-sizing:border-box}
+.editform textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;line-height:1.5}
+.efactions{display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap}
+#efNote{font-weight:700;font-size:.8rem;color:var(--ink-muted)}
 </style>
 
 <div class="wrap">
@@ -100,4 +109,189 @@ ol.steps b{color:var(--accent);font-weight:800}
 
   <p class="origlink"><a href="https://cooking.nytimes.com/recipes/1020330-shrimp-scampi-with-orzo" target="_blank" rel="noopener">View the original recipe on New York Times ↗</a></p>
 </div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+  import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+  var firebaseConfig = {
+    apiKey: "AIzaSyC-3RaR0DtRUHXOs2ZziYw3rcoY0oUMFNA",
+    authDomain: "familyhub-7ce5b.firebaseapp.com",
+    projectId: "familyhub-7ce5b",
+    storageBucket: "familyhub-7ce5b.firebasestorage.app",
+    messagingSenderId: "430624150535",
+    appId: "1:430624150535:web:ee6e142bb4f33d3c9b06a2"
+  };
+
+  var app = initializeApp(firebaseConfig);
+  var firestore = getFirestore(app);
+  var auth = getAuth(app);
+
+  function makeDbShim(){
+    return {
+      doc: function(path){
+        var ref = doc(firestore, path);
+        return {
+          set: function(data){ return setDoc(ref, data); },
+          onSnapshot: function(onNext, onError){
+            return onSnapshot(ref, function(snap){
+              onNext({ exists: snap.exists(), data: function(){ return snap.data(); } });
+            }, onError);
+          }
+        };
+      }
+    };
+  }
+
+  onAuthStateChanged(auth, function(user){
+    if(user){
+      window.__familyDb = makeDbShim();
+      window.dispatchEvent(new Event('family-db-ready'));
+    }
+  });
+  signInAnonymously(auth).catch(function(){
+    window.dispatchEvent(new Event('family-db-error'));
+  });
+</script>
+
+<script>
+(function(){
+  "use strict";
+  var SLUG = "orzo-shrimp-scampi";
+  var LS = 'family-hub:recipes:v1';
+
+  function isEditUnlocked(){
+    try {
+      var saved = JSON.parse(localStorage.getItem(LS) || 'null');
+      return !!(saved && saved.editMode);
+    } catch(e){ return false; }
+  }
+
+  var h1 = document.querySelector('h1');
+  var metaEl = document.querySelector('.meta');
+  var sourceEl = document.querySelector('.source');
+  var ingList = document.querySelector('ul.ing');
+  var stepsList = document.querySelector('ol.steps');
+
+  function linesFromList(listEl){
+    if(!listEl) return [];
+    return Array.prototype.map.call(listEl.querySelectorAll('li'), function(li){ return li.innerHTML.trim(); });
+  }
+  function listFromLines(listEl, lines){
+    listEl.innerHTML = lines.filter(function(l){ return l.trim(); }).map(function(l){ return '<li>'+l+'</li>'; }).join('');
+  }
+
+  var db = null;
+
+  function applyOverride(data){
+    if(!data) return;
+    if(data.title){ h1.textContent = data.title; document.title = data.title + ' — QED Recipes'; }
+    if(data.meta && metaEl){ metaEl.textContent = data.meta; }
+    if(typeof data.source === 'string'){
+      if(!sourceEl){
+        sourceEl = document.createElement('p');
+        sourceEl.className = 'source';
+        metaEl.insertAdjacentElement('afterend', sourceEl);
+      }
+      if(data.source){ sourceEl.textContent = 'Source: ' + data.source; sourceEl.style.display=''; }
+      else { sourceEl.style.display = 'none'; }
+    }
+    if(Array.isArray(data.ingHTML) && ingList) listFromLines(ingList, data.ingHTML);
+    if(Array.isArray(data.stepsHTML) && stepsList) listFromLines(stepsList, data.stepsHTML);
+  }
+
+  function wireDb(){
+    db = window.__familyDb;
+    var unsub = db.doc('recipes/'+SLUG).onSnapshot(function(snap){
+      if(snap.exists) applyOverride(snap.data());
+      if(unsub){ unsub(); unsub = null; }
+    }, function(){});
+  }
+  window.addEventListener('family-db-ready', wireDb);
+  window.addEventListener('family-db-error', function(){ db = null; });
+  if(window.__familyDb) wireDb();
+
+  // ---- Edit UI ----
+  var editBtn = null, formHost = null;
+
+  function maybeShowEditBtn(){
+    if(!isEditUnlocked()) return;
+    if(editBtn) return;
+    editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'rbtn editbtn';
+    editBtn.textContent = '\u270E Edit this recipe';
+    editBtn.addEventListener('click', openEditForm);
+    var titlerow = document.querySelector('.titlerow');
+    titlerow.parentNode.insertBefore(editBtn, titlerow.nextSibling);
+  }
+
+  function currentSourceText(){
+    if(!sourceEl || sourceEl.style.display === 'none') return '';
+    return sourceEl.textContent.replace(/^Source:\s*/, '');
+  }
+
+  function openEditForm(){
+    if(formHost) return;
+    formHost = document.createElement('div');
+    formHost.className = 'card editform';
+    formHost.innerHTML =
+      '<p class="eyebrow">Edit this recipe</p>' +
+      '<label>Title<br><input type="text" id="efTitle"></label>' +
+      '<label>Meta (serves / time)<br><input type="text" id="efMeta"></label>' +
+      '<label>Source<br><input type="text" id="efSource" placeholder="e.g. NYT Cooking"></label>' +
+      '<label>Ingredients (one per line — keep or add &lt;b&gt;&lt;/b&gt; around names to bold them)<br>' +
+        '<textarea id="efIng" rows="8"></textarea></label>' +
+      '<label>Instructions (one step per line)<br>' +
+        '<textarea id="efSteps" rows="10"></textarea></label>' +
+      '<div class="efactions">' +
+        '<button type="button" class="rbtn" id="efSave">Save</button>' +
+        '<button type="button" class="rbtn ghost" id="efCancel">Cancel</button>' +
+        '<span id="efNote"></span>' +
+      '</div>';
+    document.querySelector('.wrap').appendChild(formHost);
+
+    document.getElementById('efTitle').value = h1.textContent;
+    document.getElementById('efMeta').value = metaEl ? metaEl.textContent : '';
+    document.getElementById('efSource').value = currentSourceText();
+    document.getElementById('efIng').value = linesFromList(ingList).join('\n');
+    document.getElementById('efSteps').value = linesFromList(stepsList).join('\n');
+    document.getElementById('efNote').textContent = db ? '' : 'Not connected \u2014 changes won\u2019t be saved right now.';
+
+    document.getElementById('efCancel').addEventListener('click', closeEditForm);
+    document.getElementById('efSave').addEventListener('click', saveEdit);
+    formHost.scrollIntoView({behavior:'smooth', block:'start'});
+  }
+
+  function closeEditForm(){
+    if(formHost){ formHost.remove(); formHost = null; }
+  }
+
+  function saveEdit(){
+    var title = document.getElementById('efTitle').value.trim();
+    var meta = document.getElementById('efMeta').value.trim();
+    var source = document.getElementById('efSource').value.trim();
+    var ing = document.getElementById('efIng').value.split('\n').map(function(s){return s.trim();}).filter(Boolean);
+    var steps = document.getElementById('efSteps').value.split('\n').map(function(s){return s.trim();}).filter(Boolean);
+    if(!title || !ing.length || !steps.length){
+      window.alert('Title, at least one ingredient, and at least one instruction step are required.');
+      return;
+    }
+    if(!db){
+      window.alert('Not connected \u2014 can\u2019t save right now. Try again when you\u2019re back online.');
+      return;
+    }
+    var data = { title: title, meta: meta, source: source, ingHTML: ing, stepsHTML: steps, updatedAt: new Date().toISOString() };
+    db.doc('recipes/'+SLUG).set(data).then(function(){
+      applyOverride(data);
+      closeEditForm();
+    }).catch(function(){
+      window.alert('Could not save \u2014 please try again.');
+    });
+  }
+
+  maybeShowEditBtn();
+})();
+</script>
 </body></html>
