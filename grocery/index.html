@@ -300,6 +300,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 
   var LS = 'grocery-list:v1';
   var EDIT_PIN = '2220';
+  var EDIT_TIMEOUT_MS = 60*60*1000; /* edit mode auto-exits after an hour, in case someone forgets */
   var STALE_DAYS = 90;
   var STORE_LABEL = {any:'Any store', target:'Target', tj:'Trader Joe’s', costco:'Costco'};
   var SECTION_ORDER = ['produce','meat','dairy','bakery','frozen','beverages','pantry','household','other'];
@@ -345,10 +346,11 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     gotOpen: false,
     editId: null,
     addStore: 'any',
-    editMode: false
+    editMode: false,
+    editModeAt: null
   };
 
-  var db = null, remoteItems = null, pendingOps = [], flushing = false;
+  var db = null, remoteItems = null, pendingOps = [], flushing = false, editTimer = null;
 
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
   function pad2(n){ return String(n).padStart(2,'0'); }
@@ -431,7 +433,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     try{
       localStorage.setItem(LS, JSON.stringify({
         items: state.items, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode,
-        gotOpen: state.gotOpen, pendingOps: pendingOps, editMode: state.editMode
+        gotOpen: state.gotOpen, pendingOps: pendingOps, editMode: state.editMode, editModeAt: state.editModeAt
       }));
     }catch(e){}
   }
@@ -444,6 +446,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       if(p.storeFilterMode) state.storeFilterMode = p.storeFilterMode;
       if(typeof p.gotOpen === 'boolean') state.gotOpen = p.gotOpen;
       if(typeof p.editMode === 'boolean') state.editMode = p.editMode;
+      if(typeof p.editModeAt === 'string') state.editModeAt = p.editModeAt;
       if(Array.isArray(p.pendingOps)) pendingOps = p.pendingOps;
     }catch(e){}
   }
@@ -520,12 +523,28 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     document.getElementById('modeBtn').textContent = state.editMode ? 'Exit edit mode' : 'Edit mode';
     document.getElementById('editBanner').style.display = state.editMode ? '' : 'none';
   }
-  function setEditMode(on){
+  function clearEditTimer(){
+    if(editTimer){ clearTimeout(editTimer); editTimer = null; }
+  }
+  /* (re)arms the auto-exit so it counts down from when edit mode was
+     first turned on, not from whenever this function happens to run
+     (a reload shouldn't buy extra time) */
+  function scheduleEditTimeout(){
+    clearEditTimer();
+    if(!state.editMode || !state.editModeAt) return;
+    var remaining = EDIT_TIMEOUT_MS - (Date.now() - new Date(state.editModeAt).getTime());
+    if(remaining <= 0){ setEditMode(false, true); return; }
+    editTimer = setTimeout(function(){ setEditMode(false, true); }, remaining);
+  }
+  function setEditMode(on, auto){
     state.editMode = on;
+    state.editModeAt = on ? nowISO() : null;
     if(!on) state.editId = null;
     saveLocal();
     updateModeBtn();
     renderAll();
+    if(on) scheduleEditTimeout(); else clearEditTimer();
+    if(auto) toast('Edit mode turned off automatically after an hour');
   }
   document.getElementById('modeBtn').addEventListener('click', function(){
     if(state.editMode){ setEditMode(false); return; }
@@ -758,9 +777,15 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 
   loadLocal();
   if(hasStale(state.items)) state.items = applyOp(state.items, {t:'purge'});
+  if(state.editMode){
+    /* carried over from before this had a timestamp: treat it as freshly turned on */
+    if(!state.editModeAt) state.editModeAt = nowISO();
+    if(Date.now() - new Date(state.editModeAt).getTime() >= EDIT_TIMEOUT_MS){ state.editMode = false; state.editModeAt = null; }
+  }
   markSync(false);
   updateModeBtn();
   renderAll();
+  scheduleEditTimeout();
   connect();
 })();
 </script>
