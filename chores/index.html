@@ -345,12 +345,14 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     var o = {}; PEOPLE.forEach(function(p){ o[p] = {coins:0, rewards:0}; }); return o;
   }
 
+  var MODE_TIMEOUT_MS = 60*60*1000; /* parent mode auto-exits after an hour, in case someone forgets */
+
   var state = {
-    mode:'kid', pin:'', goal:50,
+    mode:'kid', modeAt:null, pin:'', goal:50,
     chores: defaultChores(), people: defaultPeople(), history: []
   };
 
-  var db = null, writing = {}, quiet = {};
+  var db = null, writing = {}, quiet = {}, modeTimer = null;
 
   /* ---------------- helpers ---------------- */
   function pad2(n){ return String(n).padStart(2,'0'); }
@@ -511,7 +513,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   function saveLocal(){
     try{
       localStorage.setItem(LS, JSON.stringify({
-        mode:state.mode, pin:state.pin, goal:state.goal,
+        mode:state.mode, modeAt:state.modeAt, pin:state.pin, goal:state.goal,
         chores:state.chores, people:state.people, history:state.history
       }));
     }catch(e){}
@@ -521,6 +523,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       var p = JSON.parse(localStorage.getItem(LS) || 'null');
       if(!p) return;
       if(p.mode) state.mode = p.mode;
+      if(typeof p.modeAt === 'string') state.modeAt = p.modeAt;
       if(typeof p.pin === 'string') state.pin = p.pin;
       if(typeof p.goal === 'number') state.goal = p.goal;
       if(p.chores) state.chores = p.chores;
@@ -830,11 +833,27 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   });
 
   /* ---------------- mode / settings ---------------- */
-  function setMode(m){
+  function clearModeTimer(){
+    if(modeTimer){ clearTimeout(modeTimer); modeTimer = null; }
+  }
+  /* (re)arms the auto-exit so it counts down from when parent mode was
+     first turned on, not from whenever this function happens to run
+     (a reload shouldn't buy extra time) */
+  function scheduleModeTimeout(){
+    clearModeTimer();
+    if(state.mode !== 'parent' || !state.modeAt) return;
+    var remaining = MODE_TIMEOUT_MS - (Date.now() - new Date(state.modeAt).getTime());
+    if(remaining <= 0){ setMode('kid', true); return; }
+    modeTimer = setTimeout(function(){ setMode('kid', true); }, remaining);
+  }
+  function setMode(m, auto){
     state.mode = m;
+    state.modeAt = m === 'parent' ? new Date().toISOString() : null;
     document.body.setAttribute('data-mode', m);
     document.getElementById('modeBtn').textContent = m === 'parent' ? 'Switch to kid view' : 'Parent mode';
     saveLocal(); renderAll();
+    if(m === 'parent') scheduleModeTimeout(); else clearModeTimer();
+    if(auto) toast('Parent mode turned off automatically after an hour');
   }
   document.getElementById('modeBtn').addEventListener('click', function(){
     if(state.mode === 'parent'){ setMode('kid'); return; }
@@ -860,12 +879,18 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
 
   /* ---------------- init ---------------- */
   loadLocal();
+  if(state.mode === 'parent'){
+    /* carried over from before this had a timestamp: treat it as freshly turned on */
+    if(!state.modeAt) state.modeAt = new Date().toISOString();
+    if(Date.now() - new Date(state.modeAt).getTime() >= MODE_TIMEOUT_MS){ state.mode = 'kid'; state.modeAt = null; }
+  }
   document.body.setAttribute('data-mode', state.mode);
   document.getElementById('modeBtn').textContent = state.mode === 'parent' ? 'Switch to kid view' : 'Parent mode';
   markSync(false);
   wireEvents();
   updateReopenVisibility();
   renderAll();
+  scheduleModeTimeout();
   connect();
 })();
 </script>

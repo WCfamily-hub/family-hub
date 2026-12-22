@@ -389,6 +389,7 @@ th{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--in
   var KIDS = ['zev','eve'];
   var NAMES = {zev:'Z', eve:'E'};
   var LS = 'mama-bank:v3';
+  var MODE_TIMEOUT_MS = 60*60*1000; /* parent mode auto-exits after an hour, in case someone forgets */
   var EXAMPLE = {zev:{savings:120, spending:15.5, tzedakah:5}, eve:{savings:95, spending:22, tzedakah:5}};
 
   var state = {
@@ -399,7 +400,7 @@ th{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--in
     historyOpen:true, historyRange:'recent'
   };
 
-  var db = null, writing = {};
+  var db = null, writing = {}, modeTimer = null, modeAt = null;
 
   /* ---------------- helpers ---------------- */
   var money = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
@@ -1236,12 +1237,25 @@ th{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--in
   });
 
   /* ---------------- mode ---------------- */
-  function setMode(m){
+  function clearModeTimer(){
+    if(modeTimer){ clearTimeout(modeTimer); modeTimer = null; }
+  }
+  function scheduleModeTimeout(){
+    clearModeTimer();
+    if(state.mode !== 'parent' || !modeAt) return;
+    var remaining = MODE_TIMEOUT_MS - (Date.now() - modeAt);
+    if(remaining <= 0){ setMode('kid', true); return; }
+    modeTimer = setTimeout(function(){ setMode('kid', true); }, remaining);
+  }
+  function setMode(m, auto){
     state.mode = m;
+    modeAt = m === 'parent' ? Date.now() : null;
     document.body.setAttribute('data-mode', m);
     document.getElementById('modeBtn').textContent = m === 'parent' ? 'Switch to kid view' : 'Parent mode';
     state.openForm = null;
     saveLocal(); renderAll();
+    if(m === 'parent') scheduleModeTimeout(); else clearModeTimer();
+    if(auto) toast('Parent mode turned off automatically after an hour');
   }
   document.getElementById('modeBtn').addEventListener('click', function(){
     if(state.mode === 'parent'){ setMode('kid'); return; }
