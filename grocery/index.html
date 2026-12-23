@@ -224,6 +224,19 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     <div id="gotBody" hidden></div>
   </section>
 
+  <section class="card">
+    <p class="eyebrow">Pantry Extras</p>
+    <p class="futurehint" style="margin:0 0 14px">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="4,13 9,18 20,5"/></svg>
+      check an item off when you're running low — it'll be added to the grocery list above
+    </p>
+    <form id="pantryAddForm" class="addrow" novalidate>
+      <input id="pantryAddName" placeholder="What do you have extra of?" aria-label="Pantry item name" autocomplete="off">
+      <button type="submit" class="btn solid">Add</button>
+    </form>
+    <div id="pantryList" style="margin-top:14px"></div>
+  </section>
+
   <div class="soon">
     <h2>More on the way</h2>
     <p>A spot for meal ideas and recipes you want to try soon — so you remember what to cook while you're still at the store.</p>
@@ -339,8 +352,17 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     return 'other';
   }
 
+  /* seeds the shared pantry list the first time any device connects;
+     after that, whatever's in Firestore (or localStorage) wins */
+  function defaultPantry(){
+    return ['Flour','Lemon juice','Sunflower seed spread','Black peppercorns','Hoisin sauce',
+      'Peanut butter','Mayonnaise','Maple syrup','Cholula hot sauce','Olive oil']
+      .map(function(name){ return {id: uid(), name: name, low: false}; });
+  }
+
   var state = {
     items: [],
+    pantry: defaultPantry(),
     storeFilter: 'all',
     storeFilterMode: 'plus',
     gotOpen: false,
@@ -351,6 +373,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   };
 
   var db = null, remoteItems = null, pendingOps = [], flushing = false, editTimer = null;
+  var remotePantry = null, pendingPantryOps = [], flushingPantry = false;
 
   function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
   function pad2(n){ return String(n).padStart(2,'0'); }
@@ -428,12 +451,43 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     state.items = items;
   }
 
+  /* ---------------- pantry extras ----------------
+     Same op-queue approach as the main list, but kept entirely separate
+     (its own pending queue) since it's a different array. Both still live
+     in the one 'grocery/list' Firestore document (the only doc the
+     security rules currently allow this page to touch), so every write
+     here carries the rest of that document's fields forward untouched. */
+  function findPantryItem(items, id){ return items.filter(function(x){ return x.id === id; })[0]; }
+  function applyPantryOp(items, op){
+    var it;
+    switch(op.t){
+      case 'add':
+        if(!findPantryItem(items, op.item.id)) items.push(Object.assign({}, op.item));
+        return items;
+      case 'low':
+        it = findPantryItem(items, op.id);
+        if(it) it.low = op.low;
+        return items;
+      case 'remove':
+        return items.filter(function(x){ return x.id !== op.id; });
+    }
+    return items;
+  }
+  function clonePantry(items){ return items.map(function(x){ return Object.assign({}, x); }); }
+  function rebuildPantryFromRemote(){
+    if(!remotePantry) return;
+    var items = clonePantry(remotePantry);
+    pendingPantryOps.forEach(function(op){ items = applyPantryOp(items, op); });
+    state.pantry = items;
+  }
+
   /* ---------------- storage ---------------- */
   function saveLocal(){
     try{
       localStorage.setItem(LS, JSON.stringify({
-        items: state.items, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode,
-        gotOpen: state.gotOpen, pendingOps: pendingOps, editMode: state.editMode, editModeAt: state.editModeAt
+        items: state.items, pantry: state.pantry, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode,
+        gotOpen: state.gotOpen, pendingOps: pendingOps, pendingPantryOps: pendingPantryOps,
+        editMode: state.editMode, editModeAt: state.editModeAt
       }));
     }catch(e){}
   }
@@ -442,12 +496,14 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       var p = JSON.parse(localStorage.getItem(LS) || 'null');
       if(!p) return;
       if(Array.isArray(p.items)) state.items = p.items;
+      if(Array.isArray(p.pantry)) state.pantry = p.pantry;
       if(p.storeFilter) state.storeFilter = p.storeFilter;
       if(p.storeFilterMode) state.storeFilterMode = p.storeFilterMode;
       if(typeof p.gotOpen === 'boolean') state.gotOpen = p.gotOpen;
       if(typeof p.editMode === 'boolean') state.editMode = p.editMode;
       if(typeof p.editModeAt === 'string') state.editModeAt = p.editModeAt;
       if(Array.isArray(p.pendingOps)) pendingOps = p.pendingOps;
+      if(Array.isArray(p.pendingPantryOps)) pendingPantryOps = p.pendingPantryOps;
     }catch(e){}
   }
   /* apply a change locally now, queue it, and send it to the cloud */
@@ -459,7 +515,9 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     flush();
   }
   /* send queued operations, one at a time and in order; anything that fails
-     (e.g. offline) stays queued and is retried on the next change or reconnect */
+     (e.g. offline) stays queued and is retried on the next change or reconnect.
+     Spreads `data` forward so the sibling `pantry` field (written by its own
+     independent flush loop below) never gets clobbered by this one. */
   function flush(){
     if(!db || flushing || !pendingOps.length) return;
     flushing = true;
@@ -468,7 +526,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     try{
       p = db.doc('grocery/list').update(function(data){
         var items = Array.isArray(data.items) ? cloneItems(data.items) : (remoteItems ? cloneItems(remoteItems) : cloneItems(state.items));
-        return { items: applyOp(items, op), updatedAt: nowISO() };
+        return Object.assign({}, data, { items: applyOp(items, op), updatedAt: nowISO() });
       });
     }catch(e){ p = Promise.reject(e); }
     p.then(function(){
@@ -481,6 +539,34 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       toast('Could not save to your account — kept on this device, will retry');
     });
   }
+  function commitPantry(op){
+    state.pantry = applyPantryOp(state.pantry, op);
+    pendingPantryOps.push(op);
+    saveLocal();
+    renderPantry();
+    flushPantry();
+  }
+  function flushPantry(){
+    if(!db || flushingPantry || !pendingPantryOps.length) return;
+    flushingPantry = true;
+    var op = pendingPantryOps[0];
+    var p;
+    try{
+      p = db.doc('grocery/list').update(function(data){
+        var pantry = Array.isArray(data.pantry) ? clonePantry(data.pantry) : (remotePantry ? clonePantry(remotePantry) : clonePantry(state.pantry));
+        return Object.assign({}, data, { pantry: applyPantryOp(pantry, op), updatedAt: nowISO() });
+      });
+    }catch(e){ p = Promise.reject(e); }
+    p.then(function(){
+      flushingPantry = false;
+      if(pendingPantryOps[0] === op) pendingPantryOps.shift();
+      saveLocal();
+      flushPantry();
+    }, function(){
+      flushingPantry = false;
+      toast('Could not save to your account — kept on this device, will retry');
+    });
+  }
   function connect(){
     var wired = false;
     function wireUp(){
@@ -489,18 +575,24 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       db.doc('grocery/list').onSnapshot(function(s){
         var d = s.exists ? (s.data() || {}) : {};
         /* no cloud list yet: seed it with whatever this device has */
-        if(!Array.isArray(d.items)){
-          if(!s.exists && state.items.length){
-            db.doc('grocery/list').set({items: state.items, updatedAt: nowISO()}).catch(function(){});
-          }
-          return;
+        if(!s.exists && (state.items.length || state.pantry.length)){
+          db.doc('grocery/list').set({items: state.items, pantry: state.pantry, updatedAt: nowISO()}).catch(function(){});
         }
-        remoteItems = d.items;
-        rebuildFromRemote();
+        if(Array.isArray(d.items)){
+          remoteItems = d.items;
+          rebuildFromRemote();
+        }
+        if(Array.isArray(d.pantry)){
+          remotePantry = d.pantry;
+          rebuildPantryFromRemote();
+        }
         saveLocal();
         renderAll();
-        if(hasStale(state.items) && !pendingOps.some(function(o){ return o.t === 'purge'; })) commit({t:'purge'});
-        else flush();
+        if(Array.isArray(d.items)){
+          if(hasStale(state.items) && !pendingOps.some(function(o){ return o.t === 'purge'; })) commit({t:'purge'});
+          else flush();
+        }
+        flushPantry();
       }, function(){ toast('Lost the connection to your account — still saving on this device'); });
     }
     window.addEventListener('family-db-ready', wireUp);
@@ -574,6 +666,27 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   function removeItem(id){
     state.editId = null;
     commit({t:'remove', id:id});
+  }
+
+  function addPantryItem(name){
+    commitPantry({t:'add', item:{ id: uid(), name: name, low: false }});
+  }
+  /* checking "Low" is additive, never destructive (it only ever adds to the
+     grocery list), so — unlike removing a pantry item — it doesn't require
+     edit mode */
+  function setPantryLow(id, low){
+    commitPantry({t:'low', id:id, low:low});
+    if(!low) return;
+    var it = findPantryItem(state.pantry, id);
+    if(!it) return;
+    var already = state.items.some(function(x){
+      return !x.checked && x.name.trim().toLowerCase() === it.name.trim().toLowerCase();
+    });
+    if(!already) addItem(it.name, 'any', false, false);
+    toast('Added "' + it.name + '" to the grocery list');
+  }
+  function removePantryItem(id){
+    commitPantry({t:'remove', id:id});
   }
 
   /* ---------------- rendering ---------------- */
@@ -651,6 +764,45 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     });
     host.innerHTML = html;
     wireRows(host);
+  }
+
+  function pantryItemHTML(it){
+    var canEdit = state.editMode;
+    return '<li class="gitem'+(it.low?' checked':'')+'" data-id="'+it.id+'">'
+      + '<div class="grow">'
+      +   '<button class="gbox" data-pantry-toggle="'+it.id+'" aria-label="Mark '+escapeHTML(it.name)+(it.low?' not low':' low')+'">'
+      +     '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4,13 9,18 20,5"/></svg>'
+      +   '</button>'
+      +   '<span class="gname" data-pantry-toggle="'+it.id+'">'+escapeHTML(it.name)+'</span>'
+      +   '<span class="gmeta">'+(it.low?'<span class="boughton">Low — added to the list</span>':'')+'</span>'
+      +   (canEdit ?
+      ( '<span class="gacts">'
+      +     '<button class="iconbtn" data-pantry-del="'+it.id+'" title="Remove" aria-label="Remove '+escapeHTML(it.name)+'">×</button>'
+      +   '</span>' )
+      : '')
+      + '</div>'
+      + '</li>';
+  }
+  function renderPantry(){
+    var host = document.getElementById('pantryList');
+    if(!state.pantry.length){
+      host.innerHTML = '<p class="empty">No pantry extras yet — add what you\u2019ve got extra of below.</p>';
+      return;
+    }
+    var sorted = state.pantry.slice().sort(function(a,b){ return a.name.localeCompare(b.name); });
+    host.innerHTML = '<ul class="glist">' + sorted.map(function(it){ return pantryItemHTML(it); }).join('') + '</ul>';
+    wirePantryRows(host);
+  }
+  function wirePantryRows(host){
+    host.querySelectorAll('[data-pantry-toggle]').forEach(function(el){
+      el.addEventListener('click', function(){
+        var it = findPantryItem(state.pantry, el.dataset.pantryToggle);
+        if(it) setPantryLow(it.id, !it.low);
+      });
+    });
+    host.querySelectorAll('[data-pantry-del]').forEach(function(el){
+      el.addEventListener('click', function(e){ e.stopPropagation(); removePantryItem(el.dataset.pantryDel); });
+    });
   }
 
   function renderGot(){
@@ -743,6 +895,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     paintSegs();
     renderActive();
     renderGot();
+    renderPantry();
   }
 
   /* ---------------- wiring (static controls) ---------------- */
@@ -773,6 +926,15 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   });
   document.getElementById('gotToggle').addEventListener('click', function(){
     state.gotOpen = !state.gotOpen; saveLocal(); renderGot();
+  });
+  document.getElementById('pantryAddForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var input = document.getElementById('pantryAddName');
+    var name = input.value.trim();
+    if(!name) return;
+    addPantryItem(name);
+    input.value = '';
+    input.focus();
   });
 
   loadLocal();
