@@ -1,0 +1,403 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Garden Scene — Animation Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@600;800&family=Nunito:wght@600;700;800&display=swap">
+<style>
+:root{
+  --sky-top:#DDE9FF;--sky-bot:#FFE7D4;--paper:#FFFFFF;
+  --ink:#1E2350;--ink-soft:#5C6396;--ink-muted:#8B92C0;--line:#CFD9F2;
+  --sun:#FFC13B;--sun-deep:#EE9B14;--zev:#0F9E98;--eve:#DE4E88;
+  --shadow:0 10px 30px rgba(30,35,80,.10);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;font-family:"Nunito",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color:var(--ink);background:linear-gradient(168deg,var(--sky-top) 0%,var(--sky-bot) 100%);
+  background-attachment:fixed;min-height:100vh;
+}
+.wrap{max-width:1100px;margin:0 auto;padding:clamp(20px,4vw,48px) clamp(16px,3vw,28px) 56px}
+h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clamp(1.6rem,3.6vw,2.2rem);margin:0 0 .2em}
+.sub{margin:0 0 20px;font-weight:700;color:var(--ink-soft);font-size:.95rem;max-width:62ch;line-height:1.5}
+.previewBanner{
+  max-width:100%;margin:0 0 22px;padding:12px 18px;
+  background:var(--paper);border:1.5px dashed var(--line);border-radius:16px;
+  font-weight:700;font-size:.86rem;color:var(--ink-soft);line-height:1.5;
+}
+.previewBanner b{color:var(--ink)}
+.sceneCard{
+  background:var(--paper);border:1.5px solid var(--line);border-radius:24px;
+  box-shadow:var(--shadow);padding:clamp(8px,1.6vw,18px);overflow:hidden;
+}
+.sceneCard svg{display:block;width:100%;height:auto}
+.caption{margin-top:14px;font-weight:700;color:var(--ink-soft);font-size:.88rem;line-height:1.6}
+.caption b{color:var(--ink)}
+
+/* ====================== motion ====================== */
+@keyframes bob{ 0%,100%{transform:translateY(0)} 50%{transform:translateY(-6px)} }
+@keyframes bobSlow{ 0%,100%{transform:translateY(0)} 50%{transform:translateY(-4px)} }
+@keyframes sway{ 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(5deg)} }
+@keyframes swaySmall{ 0%,100%{transform:rotate(-4deg)} 50%{transform:rotate(4deg)} }
+@keyframes dig{ 0%,100%{transform:rotate(-8deg)} 55%{transform:rotate(34deg)} }
+@keyframes digTorso{ 0%,100%{transform:rotate(0deg)} 55%{transform:rotate(7deg)} }
+@keyframes pour{ 0%,20%{transform:rotate(0deg)} 45%,70%{transform:rotate(34deg)} 100%{transform:rotate(0deg)} }
+@keyframes drop{ 0%{transform:translateY(0);opacity:0} 15%{opacity:1} 70%{opacity:1} 100%{transform:translateY(34px);opacity:0} }
+@keyframes smell{ 0%,100%{transform:rotate(-6deg)} 50%{transform:rotate(4deg)} }
+@keyframes flowerWave{ 0%,100%{transform:rotate(-5deg)} 50%{transform:rotate(9deg)} }
+@keyframes jump{
+  0%,100%{transform:translateY(0)}
+  30%{transform:translateY(-2px)}
+  50%{transform:translateY(-46px)}
+  70%{transform:translateY(-2px)}
+}
+@keyframes reach{
+  0%,100%{transform:rotate(6deg)}
+  50%{transform:rotate(-58deg)}
+}
+@keyframes flutterPath1{
+  0%{transform:translate(0,0)}
+  25%{transform:translate(40px,-26px)}
+  50%{transform:translate(10px,-54px)}
+  75%{transform:translate(-30px,-20px)}
+  100%{transform:translate(0,0)}
+}
+@keyframes flutterPath2{
+  0%{transform:translate(0,0)}
+  30%{transform:translate(-34px,-18px)}
+  60%{transform:translate(-8px,-40px)}
+  100%{transform:translate(0,0)}
+}
+@keyframes wingFlap{ 0%,100%{transform:scaleX(1)} 50%{transform:scaleX(.45)} }
+@keyframes drift{ 0%,100%{transform:translateX(0)} 50%{transform:translateX(26px)} }
+@keyframes driftSlow{ 0%,100%{transform:translateX(0)} 50%{transform:translateX(-18px)} }
+@keyframes sunPulse{ 0%,100%{transform:scale(1)} 50%{transform:scale(1.045)} }
+@keyframes sunSpin{ 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
+@keyframes blink{ 0%,92%,100%{transform:scaleY(1)} 96%{transform:scaleY(.1)} }
+
+.char{ animation:bob 3.6s ease-in-out infinite }
+.char.baba{ animation-delay:-.4s }
+.char.mama{ animation-duration:4s; animation-delay:-1.6s }
+.char.girl{ animation-delay:-2.3s }
+.char.boy{ animation:none } /* boy's motion is entirely the jump cycle below */
+
+.babaArm{ transform-origin:238px 372px; animation:dig 2.3s ease-in-out infinite }
+.babaTorso{ transform-origin:255px 400px; animation:digTorso 2.3s ease-in-out infinite }
+
+.mamaArm{ transform-origin:560px 300px; animation:pour 3.1s ease-in-out infinite }
+.droplet{ animation:drop 3.1s ease-in-out infinite }
+.droplet.d2{ animation-delay:.18s }
+.droplet.d3{ animation-delay:.34s }
+
+.girlHead{ transform-origin:770px 340px; animation:smell 3.4s ease-in-out infinite }
+.girlFlower{ animation:flowerWave 3.4s ease-in-out infinite }
+.pigtail{ transform-origin:748px 300px; animation:swaySmall 2.6s ease-in-out infinite }
+.pigtail.right{ transform-origin:800px 300px; animation-delay:-1.3s }
+
+.boyBody{ transform-origin:985px 460px; animation:jump 1.6s cubic-bezier(.33,0,.2,1) infinite }
+.boyArm{ transform-origin:978px 378px; animation:reach 1.6s cubic-bezier(.33,0,.2,1) infinite }
+
+.flower{ animation:sway 4s ease-in-out infinite }
+.flower:nth-child(2n){ animation-delay:-1.1s }
+.flower:nth-child(3n){ animation-delay:-2.2s }
+.flower:nth-child(5n){ animation-delay:-.6s }
+
+.butterfly1{ animation:flutterPath1 6.5s ease-in-out infinite }
+.butterfly2{ animation:flutterPath2 7.5s ease-in-out infinite; animation-delay:-2s }
+.wing{ transform-origin:0 0; animation:wingFlap .32s ease-in-out infinite alternate }
+
+.cloud1{ animation:drift 26s ease-in-out infinite }
+.cloud2{ animation:driftSlow 32s ease-in-out infinite }
+.sunGlow{ transform-origin:1060px 95px; animation:sunPulse 3.2s ease-in-out infinite }
+.sunRays{ transform-origin:1060px 95px; animation:sunSpin 70s linear infinite }
+.eyes{ transform-origin:center; animation:blink 5s ease-in-out infinite }
+
+@media (prefers-reduced-motion: reduce){
+  .char,.babaArm,.babaTorso,.mamaArm,.droplet,.girlHead,.girlFlower,.pigtail,
+  .boyBody,.boyArm,.flower,.butterfly1,.butterfly2,.wing,.cloud1,.cloud2,
+  .sunGlow,.sunRays,.eyes{ animation:none !important }
+}
+</style>
+</head><body>
+<div class="wrap">
+  <h1>🌱 Garden Scene — Animation Prototype</h1>
+  <p class="sub">A sample of the "cute family animation" idea, in the site's existing flat/whimsical visual style. Not wired into the real homepage yet — just here to get a reaction before building more scenes.</p>
+  <p class="previewBanner">🔍 <b>Preview only.</b> This lives at its own URL and isn't linked from anywhere on the real site. If you like the direction, the next step would be adding it (and a few more scenarios) to the actual homepage.</p>
+
+  <div class="sceneCard">
+    <svg viewBox="0 0 1200 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mama, baba, and two kids gardening together">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#CFE3FF"/>
+          <stop offset="60%" stop-color="#E7F0FF"/>
+          <stop offset="100%" stop-color="#FFEFDC"/>
+        </linearGradient>
+        <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#BFE6A8"/>
+          <stop offset="100%" stop-color="#8FCB76"/>
+        </linearGradient>
+        <linearGradient id="soil" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#9A6B44"/>
+          <stop offset="100%" stop-color="#7A5134"/>
+        </linearGradient>
+      </defs>
+
+      <rect x="0" y="0" width="1200" height="520" fill="url(#sky)"/>
+
+      <!-- sun -->
+      <g class="sunRays">
+        <g stroke="#EE9B14" stroke-width="5" stroke-linecap="round">
+          <path d="M1060 40v16M1060 134v16M996 95h16M1090 95h16M1017 52l11 11M1092 127l11 11M1103 52l-11 11M1028 127l-11 11"/>
+        </g>
+      </g>
+      <circle class="sunGlow" cx="1060" cy="95" r="34" fill="var(--sun)" stroke="var(--sun-deep)" stroke-width="4"/>
+
+      <!-- clouds -->
+      <g class="cloud1" opacity=".9">
+        <ellipse cx="190" cy="80" rx="52" ry="22" fill="#fff"/>
+        <ellipse cx="235" cy="70" rx="38" ry="20" fill="#fff"/>
+        <ellipse cx="150" cy="72" rx="34" ry="18" fill="#fff"/>
+      </g>
+      <g class="cloud2" opacity=".85">
+        <ellipse cx="770" cy="55" rx="44" ry="18" fill="#fff"/>
+        <ellipse cx="808" cy="48" rx="30" ry="15" fill="#fff"/>
+        <ellipse cx="738" cy="50" rx="26" ry="14" fill="#fff"/>
+      </g>
+
+      <!-- grass -->
+      <rect x="0" y="300" width="1200" height="220" fill="url(#grass)"/>
+      <path d="M0 300 Q 300 280 600 298 T 1200 296 V520 H0 Z" fill="#AEDD90" opacity=".6"/>
+
+      <!-- trellis with vine, behind the bed -->
+      <g stroke="#B07A46" stroke-width="7" stroke-linecap="round">
+        <path d="M560 230 V340 M700 230 V340"/>
+        <path d="M560 250 H700 M560 290 H700"/>
+      </g>
+      <g stroke="#4FA35A" stroke-width="4" fill="none" stroke-linecap="round">
+        <path d="M562 335 C 575 300 548 270 566 235"/>
+        <path d="M696 335 C 683 300 710 270 692 235"/>
+      </g>
+      <g fill="#64B86E">
+        <ellipse cx="566" cy="300" rx="9" ry="6" transform="rotate(30 566 300)"/>
+        <ellipse cx="558" cy="260" rx="9" ry="6" transform="rotate(-20 558 260)"/>
+        <ellipse cx="692" cy="295" rx="9" ry="6" transform="rotate(-25 692 295)"/>
+        <ellipse cx="700" cy="255" rx="9" ry="6" transform="rotate(15 700 255)"/>
+      </g>
+
+      <!-- soil bed -->
+      <rect x="130" y="350" width="940" height="90" rx="16" fill="url(#soil)"/>
+      <g stroke="#6E4A2E" stroke-width="3" opacity=".55">
+        <path d="M150 370 H1050 M150 390 H1050 M150 410 H1050"/>
+      </g>
+
+      <!-- flower row
+           Each flower is TWO nested groups on purpose: an outer one that only
+           ever carries the SVG "transform" attribute (its position), and an
+           inner one that only ever carries the CSS "flower" class (its sway
+           animation). A CSS animation that sets `transform` completely
+           replaces an element's transform *attribute* rather than combining
+           with it, so a single group trying to do both position and
+           animation would snap back to the SVG's origin the moment the
+           animation started — this split is what keeps them in place. -->
+      <g>
+        <g transform="translate(185,350)"><g class="flower">
+          <line x1="0" y1="0" x2="0" y2="-34" stroke="#4FA35A" stroke-width="5" stroke-linecap="round"/>
+          <g fill="#FF8FB3"><circle cx="0" cy="-42" r="9"/><circle cx="-9" cy="-36" r="7"/><circle cx="9" cy="-36" r="7"/><circle cx="-6" cy="-50" r="7"/><circle cx="6" cy="-50" r="7"/></g>
+          <circle cx="0" cy="-42" r="4" fill="#FFC13B"/>
+        </g></g>
+        <g transform="translate(390,350)"><g class="flower">
+          <line x1="0" y1="0" x2="0" y2="-30" stroke="#4FA35A" stroke-width="5" stroke-linecap="round"/>
+          <g fill="#8EC7FF"><circle cx="0" cy="-38" r="8"/><circle cx="-8" cy="-33" r="6"/><circle cx="8" cy="-33" r="6"/><circle cx="-5" cy="-45" r="6"/><circle cx="5" cy="-45" r="6"/></g>
+          <circle cx="0" cy="-38" r="3.4" fill="#FFC13B"/>
+        </g></g>
+        <g transform="translate(640,355)"><g class="flower">
+          <line x1="0" y1="0" x2="0" y2="-36" stroke="#4FA35A" stroke-width="5" stroke-linecap="round"/>
+          <g fill="#FFC13B"><path d="M0 -46c5 -10 16 -10 16 -2c0 8 -16 12 -16 2zM0 -46c-5 -10 -16 -10 -16 -2c0 8 16 12 16 2zM0 -46c10 5 10 16 2 16c-8 0 -12 -16 -2 -16zM0 -46c-10 5 -10 16 -2 16c8 0 12 -16 2 -16z"/></g>
+          <circle cx="0" cy="-46" r="4.5" fill="#EE9B14"/>
+        </g></g>
+        <g transform="translate(905,350)"><g class="flower">
+          <line x1="0" y1="0" x2="0" y2="-32" stroke="#4FA35A" stroke-width="5" stroke-linecap="round"/>
+          <g fill="#FF8FB3"><circle cx="0" cy="-40" r="8.5"/><circle cx="-8" cy="-34" r="6.5"/><circle cx="8" cy="-34" r="6.5"/><circle cx="-5" cy="-47" r="6.5"/><circle cx="5" cy="-47" r="6.5"/></g>
+          <circle cx="0" cy="-40" r="3.6" fill="#FFC13B"/>
+        </g></g>
+        <g transform="translate(1005,352)"><g class="flower">
+          <line x1="0" y1="0" x2="0" y2="-28" stroke="#4FA35A" stroke-width="4" stroke-linecap="round"/>
+          <g fill="#8EC7FF"><circle cx="0" cy="-35" r="7"/><circle cx="-7" cy="-30" r="5.5"/><circle cx="7" cy="-30" r="5.5"/></g>
+          <circle cx="0" cy="-35" r="3" fill="#FFC13B"/>
+        </g></g>
+      </g>
+
+      <!-- small potted plant + watering can resting, foreground left -->
+      <g transform="translate(60,430)">
+        <path d="M-18 0 L18 0 L13 42 L-13 42 Z" fill="#C98A4B" stroke="#8B5E3C" stroke-width="3" stroke-linejoin="round"/>
+        <line x1="0" y1="0" x2="0" y2="-26" stroke="#4FA35A" stroke-width="5" stroke-linecap="round"/>
+        <ellipse cx="0" cy="-30" rx="16" ry="11" fill="#64B86E"/>
+      </g>
+
+      <!-- ===================== BABA — planting ===================== -->
+      <g class="char baba">
+        <!-- back leg (static) -->
+        <path d="M232 408 Q216 420 214 440" stroke="#5E7FBF" stroke-width="24" stroke-linecap="round" fill="none"/>
+        <ellipse cx="213" cy="444" rx="13" ry="8" fill="#3C3C3C"/>
+        <!-- front leg (static, kneeling) -->
+        <path d="M268 408 Q286 426 272 444" stroke="#5E7FBF" stroke-width="24" stroke-linecap="round" fill="none"/>
+        <ellipse cx="270" cy="448" rx="13" ry="8" fill="#3C3C3C"/>
+
+        <g class="babaTorso">
+          <!-- torso -->
+          <rect x="226" y="358" width="58" height="60" rx="22" fill="#5E7FBF" stroke="#44609A" stroke-width="3"/>
+          <rect x="226" y="358" width="58" height="26" rx="13" fill="#E0895A"/>
+          <!-- back arm (static) -->
+          <path d="M276 372 Q296 384 292 404" stroke="#E0895A" stroke-width="18" stroke-linecap="round" fill="none"/>
+          <circle cx="291" cy="407" r="10" fill="#F4C7A0"/>
+
+          <!-- head -->
+          <g>
+            <circle cx="255" cy="340" r="27" fill="#F4C7A0" stroke="#D89A6A" stroke-width="2.5"/>
+            <path d="M228 334 Q255 296 282 334 Q282 312 255 308 Q228 312 228 334Z" fill="#4A3728"/>
+            <path d="M240 356 Q255 364 270 356" stroke="#D89A6A" stroke-width="3" fill="none"/>
+            <g class="eyes" fill="#2B2250"><ellipse cx="246" cy="340" rx="3.2" ry="4"/><ellipse cx="264" cy="340" rx="3.2" ry="4"/></g>
+            <path d="M246 352 Q255 358 264 352" stroke="#2B2250" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+            <ellipse cx="236" cy="348" rx="5" ry="3.4" fill="#F79A8A" opacity=".55"/>
+            <ellipse cx="274" cy="348" rx="5" ry="3.4" fill="#F79A8A" opacity=".55"/>
+          </g>
+
+          <!-- front arm + trowel, animated -->
+          <g class="babaArm">
+            <path d="M232 374 Q210 388 214 408" stroke="#E0895A" stroke-width="18" stroke-linecap="round" fill="none"/>
+            <circle cx="214" cy="410" r="10" fill="#F4C7A0"/>
+            <g transform="translate(205,415) rotate(20)">
+              <rect x="-4" y="-4" width="8" height="26" rx="3" fill="#B07A46"/>
+              <path d="M-11 -4 L11 -4 L7 -20 L-7 -20 Z" fill="#9AA3AD" stroke="#6E757D" stroke-width="2"/>
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- ===================== MAMA — watering ===================== -->
+      <g class="char mama">
+        <path d="M545 408 L540 448" stroke="#F4C7A0" stroke-width="20" stroke-linecap="round"/>
+        <ellipse cx="539" cy="452" rx="13" ry="8" fill="#B5496C"/>
+        <path d="M585 408 L592 448" stroke="#F4C7A0" stroke-width="20" stroke-linecap="round"/>
+        <ellipse cx="593" cy="452" rx="13" ry="8" fill="#B5496C"/>
+
+        <path d="M525 340 Q560 332 608 342 L600 412 Q560 422 532 412 Z" fill="#E8769A" stroke="#C85C80" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M538 352 Q566 360 596 352 L592 400 Q566 408 542 400 Z" fill="#FBF3EA" opacity=".9"/>
+
+        <!-- back arm -->
+        <path d="M598 350 Q618 366 612 390" stroke="#E8769A" stroke-width="18" stroke-linecap="round" fill="none"/>
+        <circle cx="611" cy="393" r="10" fill="#F4C7A0"/>
+
+        <!-- head -->
+        <circle cx="565" cy="288" r="27" fill="#F4C7A0" stroke="#D89A6A" stroke-width="2.5"/>
+        <path d="M538 288 Q536 250 565 246 Q594 250 592 288 Q592 300 586 294 Q586 270 565 266 Q544 270 544 294 Q538 300 538 288Z" fill="#6B4226"/>
+        <circle cx="565" cy="240" r="10" fill="#6B4226"/>
+        <g class="eyes" fill="#2B2250"><ellipse cx="556" cy="290" rx="3.2" ry="4"/><ellipse cx="574" cy="290" rx="3.2" ry="4"/></g>
+        <path d="M555 302 Q565 309 575 302" stroke="#2B2250" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        <ellipse cx="546" cy="298" rx="5" ry="3.4" fill="#F79A8A" opacity=".55"/>
+        <ellipse cx="584" cy="298" rx="5" ry="3.4" fill="#F79A8A" opacity=".55"/>
+
+        <!-- front arm + can, animated -->
+        <g class="mamaArm">
+          <path d="M532 350 Q508 362 505 386" stroke="#E8769A" stroke-width="18" stroke-linecap="round" fill="none"/>
+          <circle cx="505" cy="389" r="10" fill="#F4C7A0"/>
+          <g transform="translate(486,382)">
+            <rect x="-20" y="-14" width="34" height="24" rx="8" fill="#9AA3AD" stroke="#6E757D" stroke-width="2.5"/>
+            <path d="M14 -6 L34 -16" stroke="#9AA3AD" stroke-width="7" stroke-linecap="round"/>
+            <circle cx="35" cy="-17" r="4" fill="#6E757D"/>
+            <path d="M-10 -20 Q0 -30 10 -20" stroke="#9AA3AD" stroke-width="6" fill="none" stroke-linecap="round"/>
+            <g>
+              <circle class="droplet" cx="36" cy="-12" r="3" fill="#9FD6FF"/>
+              <circle class="droplet d2" cx="40" cy="-12" r="3" fill="#9FD6FF"/>
+              <circle class="droplet d3" cx="32" cy="-12" r="2.4" fill="#9FD6FF"/>
+            </g>
+          </g>
+        </g>
+      </g>
+
+      <!-- ===================== GIRL (E) — smelling a flower ===================== -->
+      <g class="char girl">
+        <path d="M750 412 Q738 424 736 444" stroke="#F4C7A0" stroke-width="17" stroke-linecap="round" fill="none"/>
+        <ellipse cx="735" cy="448" rx="11" ry="7" fill="#C94F78"/>
+        <path d="M784 412 Q798 426 788 444" stroke="#F4C7A0" stroke-width="17" stroke-linecap="round" fill="none"/>
+        <ellipse cx="787" cy="448" rx="11" ry="7" fill="#C94F78"/>
+
+        <rect x="742" y="372" width="48" height="48" rx="18" fill="#DE4E88" stroke="#B5386A" stroke-width="3"/>
+        <path d="M742 384 h48" stroke="#FBF3EA" stroke-width="5"/>
+
+        <path d="M790 382 Q806 392 800 410" stroke="#DE4E88" stroke-width="15" stroke-linecap="round" fill="none"/>
+        <circle cx="799" cy="412" r="8.5" fill="#F4C7A0"/>
+
+        <g class="girlHead">
+          <circle cx="770" cy="348" r="23" fill="#F4C7A0" stroke="#D89A6A" stroke-width="2.3"/>
+          <path d="M748 348 Q746 316 770 312 Q794 316 792 348 Q792 352 788 348 Q788 328 770 326 Q752 328 752 348 Q748 352 748 348Z" fill="#6B4226"/>
+          <g class="pigtail left">
+            <circle cx="744" cy="334" r="9" fill="#6B4226"/>
+            <circle cx="742" cy="320" r="3.4" fill="#DE4E88"/>
+          </g>
+          <g class="pigtail right">
+            <circle cx="796" cy="334" r="9" fill="#6B4226"/>
+            <circle cx="798" cy="320" r="3.4" fill="#DE4E88"/>
+          </g>
+          <g class="eyes" fill="#2B2250"><ellipse cx="762" cy="349" rx="2.8" ry="3.6"/><ellipse cx="778" cy="349" rx="2.8" ry="3.6"/></g>
+          <path d="M761 360 Q770 365 779 360" stroke="#2B2250" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+          <ellipse cx="753" cy="356" rx="4.4" ry="3" fill="#F79A8A" opacity=".55"/>
+          <ellipse cx="787" cy="356" rx="4.4" ry="3" fill="#F79A8A" opacity=".55"/>
+
+          <g transform="translate(802,362)"><g class="girlFlower">
+            <line x1="0" y1="0" x2="10" y2="14" stroke="#4FA35A" stroke-width="4" stroke-linecap="round"/>
+            <g transform="translate(10,14)" fill="#FF8FB3">
+              <circle cx="0" cy="-8" r="6"/><circle cx="-6" cy="-3" r="5"/><circle cx="6" cy="-3" r="5"/><circle cx="-4" cy="-12" r="5"/><circle cx="4" cy="-12" r="5"/>
+            </g>
+            <circle cx="10" cy="6" r="3" fill="#FFC13B"/>
+          </g></g>
+        </g>
+      </g>
+
+      <!-- ===================== BOY (Z) — jumping for a butterfly ===================== -->
+      <g class="boyBody">
+        <path d="M975 440 Q968 460 972 476" stroke="#E3B77D" stroke-width="18" stroke-linecap="round" fill="none"/>
+        <ellipse cx="973" cy="480" rx="12" ry="7.5" fill="#2E8F86"/>
+        <path d="M1001 440 Q1008 460 1004 476" stroke="#E3B77D" stroke-width="18" stroke-linecap="round" fill="none"/>
+        <ellipse cx="1004" cy="480" rx="12" ry="7.5" fill="#2E8F86"/>
+
+        <rect x="964" y="396" width="52" height="52" rx="20" fill="var(--zev)" stroke="#0C7E79" stroke-width="3"/>
+
+        <path d="M1012 408 Q1030 416 1030 434" stroke="var(--zev)" stroke-width="16" stroke-linecap="round" fill="none"/>
+        <circle cx="1030" cy="437" r="9" fill="#F4C7A0"/>
+
+        <circle cx="990" cy="372" r="24" fill="#F4C7A0" stroke="#D89A6A" stroke-width="2.4"/>
+        <path d="M966 372 Q964 342 990 338 Q1016 342 1014 368 Q1010 358 998 356 Q992 346 980 352 Q968 356 966 372Z" fill="#3A2A1D"/>
+        <g class="eyes" fill="#2B2250"><ellipse cx="982" cy="373" rx="3" ry="3.8"/><ellipse cx="999" cy="373" rx="3" ry="3.8"/></g>
+        <path d="M981 384 Q990 390 999 384" stroke="#2B2250" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+        <ellipse cx="972" cy="380" rx="4.6" ry="3.2" fill="#F79A8A" opacity=".55"/>
+        <ellipse cx="1008" cy="380" rx="4.6" ry="3.2" fill="#F79A8A" opacity=".55"/>
+
+        <g class="boyArm">
+          <path d="M968 408 Q950 398 946 376" stroke="var(--zev)" stroke-width="16" stroke-linecap="round" fill="none"/>
+          <circle cx="945" cy="373" r="9" fill="#F4C7A0"/>
+        </g>
+      </g>
+
+      <!-- butterflies -->
+      <g class="butterfly1">
+        <g transform="translate(935,330)">
+          <g class="wing"><path d="M0 0 C -16 -14 -22 2 -10 10 C -4 14 0 8 0 0 Z" fill="#FFC13B"/></g>
+          <g class="wing" transform="scale(-1,1)"><path d="M0 0 C -16 -14 -22 2 -10 10 C -4 14 0 8 0 0 Z" fill="#FFC13B"/></g>
+          <line x1="0" y1="-3" x2="0" y2="9" stroke="#2B2250" stroke-width="2" stroke-linecap="round"/>
+        </g>
+      </g>
+      <g class="butterfly2">
+        <g transform="translate(340,230)">
+          <g class="wing"><path d="M0 0 C -13 -11 -18 2 -8 8 C -3 11 0 6 0 0 Z" fill="#9FD6FF"/></g>
+          <g class="wing" transform="scale(-1,1)"><path d="M0 0 C -13 -11 -18 2 -8 8 C -3 11 0 6 0 0 Z" fill="#9FD6FF"/></g>
+          <line x1="0" y1="-2" x2="0" y2="7" stroke="#2B2250" stroke-width="1.6" stroke-linecap="round"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+
+  <p class="caption">
+    <b>What's animated:</b> Baba is digging a little planting hole, Mama is tipping a watering can with droplets falling, E is smelling a flower (pigtails swaying), and Z is jumping for a butterfly. Plus small ambient touches — swaying flowers, drifting clouds, a pulsing sun, and two fluttering butterflies. Everything pauses automatically if a visitor's device has "reduce motion" turned on.
+  </p>
+</div>
+</body></html>
