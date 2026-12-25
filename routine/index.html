@@ -1539,11 +1539,27 @@ h1{
     setTimeout(function(){ burst(pc.x, pc.y + 60, 40, 11); }, 440);
   }
 
-  /* ---------------- grown-up controls ---------------- */
+  /* ---------------- grown-up controls ----------------
+     PIN-gated the same way Chores, Mama Bank, and the Grocery List already
+     gate their admin controls, since this sheet's date-override and
+     "clear everything" controls previously had no protection at all.
+     Unlocking lasts for the rest of this page load (like those tabs' "edit
+     mode"), not forever — this page already reloads at least once a day on
+     its own (see the overnight-rollover check below), which naturally
+     re-locks it, so there's no need for a persisted auto-timeout on top. */
+  var PARENT_PIN = '2220';
+  var grownUpUnlocked = false;
   var sheet = document.getElementById('sheet');
   document.getElementById('gearBtn').addEventListener('click', function(e){
     e.stopPropagation();
-    sheet.hidden = !sheet.hidden;
+    if(!sheet.hidden){ sheet.hidden = true; return; }
+    if(!grownUpUnlocked){
+      var pin = window.prompt('Enter the grown-up PIN');
+      if(pin === null) return;
+      if(pin.trim() !== PARENT_PIN){ window.alert('That PIN does not match.'); return; }
+      grownUpUnlocked = true;
+    }
+    sheet.hidden = false;
   });
   document.addEventListener('click', function(e){
     if(!sheet.hidden && !sheet.contains(e.target)) sheet.hidden = true;
@@ -1562,6 +1578,9 @@ h1{
     loadDay();
   });
   document.getElementById('resetBtn').addEventListener('click', function(){
+    /* confirm first — this wipes the whole day's progress with no undo,
+       and previously fired on a single stray tap */
+    if(!window.confirm('Clear all of today\u2019s checked-off tasks? This can\u2019t be undone.')) return;
     state = {zev:{}, eve:{}};
     wasDone = {zev:false, eve:false};
     writeLocal();
