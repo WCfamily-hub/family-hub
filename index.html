@@ -44,9 +44,33 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   padding:clamp(18px,2.6vw,26px);display:flex;flex-direction:column;gap:6px;justify-content:center}
 .soon h2{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:1.1rem;margin:0;color:var(--ink-muted)}
 .soon p{margin:0;font-weight:700;color:var(--ink-muted);font-size:.86rem;line-height:1.5}
+
+/* A big glanceable clock, meant for a tablet propped up on a counter —
+   hidden everywhere else. There's no reliable "is this a tablet" check,
+   so this leans on two signals together: a touchscreen (pointer:coarse,
+   which rules out laptops/desktops) within a tablet-ish width range
+   (which rules out nearly all phones, held in portrait). */
+.tabletClock{display:none}
+@media (min-width:600px) and (max-width:1366px) and (pointer:coarse){
+  .tabletClock{
+    display:flex;flex-direction:column;align-items:center;gap:2px;
+    margin:0 0 clamp(18px,3vw,30px);
+  }
+  .tabletClock .time{
+    font-family:"Grandstander","Nunito",sans-serif;font-weight:800;
+    font-size:clamp(3.4rem,11vw,6.2rem);line-height:1;color:var(--ink);
+  }
+  .tabletClock .date{
+    font-weight:700;color:var(--ink-soft);font-size:clamp(1rem,2.2vw,1.3rem);
+  }
+}
 </style>
 
 <div class="wrap">
+  <div class="tabletClock" aria-hidden="true">
+    <div class="time" id="tabletClockTime">9:41 AM</div>
+    <div class="date" id="tabletClockDate">Thursday, December 25</div>
+  </div>
   <header class="top">
     <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
       <g class="ray" fill="none" stroke="#EE9B14" stroke-width="3" stroke-linecap="round">
@@ -148,4 +172,20 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     </div>
   </section>
 </div>
+<script>
+(function(){
+  var timeEl = document.getElementById('tabletClockTime');
+  var dateEl = document.getElementById('tabletClockDate');
+  if(!timeEl || !dateEl) return;
+  function tick(){
+    var now = new Date();
+    var h = now.getHours() % 12 || 12;
+    var m = now.getMinutes();
+    timeEl.textContent = h + ':' + (m < 10 ? '0' : '') + m + ' ' + (now.getHours() < 12 ? 'AM' : 'PM');
+    dateEl.textContent = now.toLocaleDateString(undefined, {weekday:'long', month:'long', day:'numeric'});
+  }
+  tick();
+  setInterval(tick, 1000);
+})();
+</script>
 </body></html>
