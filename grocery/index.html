@@ -770,10 +770,10 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     var canEdit = state.editMode;
     return '<li class="gitem'+(it.low?' checked':'')+'" data-id="'+it.id+'">'
       + '<div class="grow">'
-      +   '<button class="gbox" data-pantry-toggle="'+it.id+'" aria-label="Mark '+escapeHTML(it.name)+(it.low?' not low':' low')+'">'
+      +   '<button class="gbox"'+(canEdit?(' data-pantry-toggle="'+it.id+'" aria-label="Mark '+escapeHTML(it.name)+(it.low?' not low':' low')+'"'):(' disabled aria-label="'+escapeHTML(it.name)+(it.low?' is marked low':' is not marked low')+'" title="Turn on edit mode to mark items low"'))+'>'
       +     '<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4,13 9,18 20,5"/></svg>'
       +   '</button>'
-      +   '<span class="gname" data-pantry-toggle="'+it.id+'">'+escapeHTML(it.name)+'</span>'
+      +   '<span class="gname'+(canEdit?'':' ro')+'"'+(canEdit?(' data-pantry-toggle="'+it.id+'"'):'')+'>'+escapeHTML(it.name)+'</span>'
       +   '<span class="gmeta">'+(it.low?'<span class="boughton">Low — added to the list</span>':'')+'</span>'
       +   (canEdit ?
       ( '<span class="gacts">'
