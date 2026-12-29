@@ -224,7 +224,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     <div id="gotBody" hidden></div>
   </section>
 
-  <section class="card" id="rememberedCard" hidden>
+  <section class="card" id="rememberedCard">
     <div class="gothead">
       <p class="eyebrow" style="margin:0" id="rememberedEyebrow">Remembered</p>
       <span class="spacer"></span>
@@ -859,13 +859,10 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   }
 
   /* ---------------- remembered (checked-off staples) ----------------
-     Parent/edit-mode only, per the family's request: the whole card is
-     hidden outside edit mode, not just the controls inside it. */
+     Visible and toggleable regardless of mode; checking/unchecking an
+     item (via itemRowHTML's own canEdit gate) still needs edit mode,
+     same as everywhere else on this list. */
   function renderRemembered(){
-    var card = document.getElementById('rememberedCard');
-    var canEdit = state.editMode;
-    card.hidden = !canEdit;
-    if(!canEdit) return;
     document.getElementById('rememberedToggle').textContent = state.rememberedOpen ? 'Hide' : 'Show';
     document.getElementById('rememberedBody').hidden = !state.rememberedOpen;
     var host = document.getElementById('rememberedBody');
