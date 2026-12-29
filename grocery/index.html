@@ -224,17 +224,36 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     <div id="gotBody" hidden></div>
   </section>
 
-  <section class="card">
-    <p class="eyebrow">Pantry Extras</p>
+  <section class="card" id="rememberedCard" hidden>
+    <div class="gothead">
+      <p class="eyebrow" style="margin:0" id="rememberedEyebrow">Remembered</p>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="rememberedToggle">Show</button>
+    </div>
     <p class="futurehint" style="margin:0 0 14px">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="4,13 9,18 20,5"/></svg>
-      check an item off when you're running low — it'll be added to the grocery list above
+      remembered items that are checked off live here instead of in Got it, and stay until unchecked
     </p>
-    <form id="pantryAddForm" class="addrow" novalidate>
-      <input id="pantryAddName" placeholder="What do you have extra of?" aria-label="Pantry item name" autocomplete="off">
-      <button type="submit" class="btn solid">Add</button>
-    </form>
-    <div id="pantryList" style="margin-top:14px"></div>
+    <div id="rememberedBody" hidden></div>
+  </section>
+
+  <section class="card">
+    <div class="gothead">
+      <p class="eyebrow" style="margin:0" id="pantryEyebrow">Pantry Extras</p>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="pantryToggle">Hide</button>
+    </div>
+    <div id="pantryBody">
+      <p class="futurehint" style="margin:0 0 14px">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="4,13 9,18 20,5"/></svg>
+        check an item off when you're running low — it'll be added to the grocery list above
+      </p>
+      <form id="pantryAddForm" class="addrow" novalidate>
+        <input id="pantryAddName" placeholder="What do you have extra of?" aria-label="Pantry item name" autocomplete="off">
+        <button type="submit" class="btn solid">Add</button>
+      </form>
+      <div id="pantryList" style="margin-top:14px"></div>
+    </div>
   </section>
 
   <div class="soon">
@@ -366,6 +385,8 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     storeFilter: 'all',
     storeFilterMode: 'plus',
     gotOpen: false,
+    rememberedOpen: false,
+    pantryOpen: true,
     editId: null,
     addStore: 'any',
     editMode: false,
@@ -486,7 +507,8 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     try{
       localStorage.setItem(LS, JSON.stringify({
         items: state.items, pantry: state.pantry, storeFilter: state.storeFilter, storeFilterMode: state.storeFilterMode,
-        gotOpen: state.gotOpen, pendingOps: pendingOps, pendingPantryOps: pendingPantryOps,
+        gotOpen: state.gotOpen, rememberedOpen: state.rememberedOpen, pantryOpen: state.pantryOpen,
+        pendingOps: pendingOps, pendingPantryOps: pendingPantryOps,
         editMode: state.editMode, editModeAt: state.editModeAt
       }));
     }catch(e){}
@@ -500,6 +522,8 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       if(p.storeFilter) state.storeFilter = p.storeFilter;
       if(p.storeFilterMode) state.storeFilterMode = p.storeFilterMode;
       if(typeof p.gotOpen === 'boolean') state.gotOpen = p.gotOpen;
+      if(typeof p.rememberedOpen === 'boolean') state.rememberedOpen = p.rememberedOpen;
+      if(typeof p.pantryOpen === 'boolean') state.pantryOpen = p.pantryOpen;
       if(typeof p.editMode === 'boolean') state.editMode = p.editMode;
       if(typeof p.editModeAt === 'string') state.editModeAt = p.editModeAt;
       if(Array.isArray(p.pendingOps)) pendingOps = p.pendingOps;
@@ -784,6 +808,8 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
       + '</li>';
   }
   function renderPantry(){
+    document.getElementById('pantryToggle').textContent = state.pantryOpen ? 'Hide' : 'Show';
+    document.getElementById('pantryBody').hidden = !state.pantryOpen;
     var host = document.getElementById('pantryList');
     if(!state.pantry.length){
       host.innerHTML = '<p class="empty">No pantry extras yet — add what you\u2019ve got extra of below.</p>';
@@ -809,7 +835,9 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     document.getElementById('gotToggle').textContent = state.gotOpen ? 'Hide' : 'Show';
     document.getElementById('gotBody').hidden = !state.gotOpen;
     var host = document.getElementById('gotBody');
-    var checked = state.items.filter(function(it){ return it.checked && visibleByStore(it); });
+    /* remembered (staple) items checked off live in the Remembered section
+       instead, and stay there instead of quietly expiring like these do */
+    var checked = state.items.filter(function(it){ return it.checked && !it.staple && visibleByStore(it); });
     if(!checked.length){
       host.innerHTML = '<p class="empty">Nothing checked off yet.</p>';
       document.getElementById('gotEyebrow').textContent = 'Got it';
@@ -822,14 +850,39 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     SECTION_ORDER.forEach(function(sec){
       var list = bySection[sec];
       if(!list || !list.length) return;
-      /* within a section, staples come first (alphabetical); one-off items
-         sink to the bottom (oldest-checked first), since those quietly
-         drop off 90 days after being checked off and staples don't */
-      list.sort(function(a,b){
-        if(a.staple !== b.staple) return a.staple ? -1 : 1;
-        if(a.staple) return a.name.localeCompare(b.name);
-        return (a.checkedAt||'').localeCompare(b.checkedAt||'');
-      });
+      list.sort(function(a,b){ return (a.checkedAt||'').localeCompare(b.checkedAt||''); });
+      html += '<p class="seclabel">'+SECTION_LABEL[sec]+'</p>'
+        + '<ul class="glist">' + list.map(function(it){ return itemRowHTML(it); }).join('') + '</ul>';
+    });
+    host.innerHTML = html;
+    wireRows(host);
+  }
+
+  /* ---------------- remembered (checked-off staples) ----------------
+     Parent/edit-mode only, per the family's request: the whole card is
+     hidden outside edit mode, not just the controls inside it. */
+  function renderRemembered(){
+    var card = document.getElementById('rememberedCard');
+    var canEdit = state.editMode;
+    card.hidden = !canEdit;
+    if(!canEdit) return;
+    document.getElementById('rememberedToggle').textContent = state.rememberedOpen ? 'Hide' : 'Show';
+    document.getElementById('rememberedBody').hidden = !state.rememberedOpen;
+    var host = document.getElementById('rememberedBody');
+    var checked = state.items.filter(function(it){ return it.checked && it.staple && visibleByStore(it); });
+    if(!checked.length){
+      host.innerHTML = '<p class="empty">No remembered items checked off yet.</p>';
+      document.getElementById('rememberedEyebrow').textContent = 'Remembered';
+      return;
+    }
+    document.getElementById('rememberedEyebrow').textContent = 'Remembered (' + checked.length + ')';
+    var bySection = {};
+    checked.forEach(function(it){ (bySection[it.section] = bySection[it.section] || []).push(it); });
+    var html = '';
+    SECTION_ORDER.forEach(function(sec){
+      var list = bySection[sec];
+      if(!list || !list.length) return;
+      list.sort(function(a,b){ return a.name.localeCompare(b.name); });
       html += '<p class="seclabel">'+SECTION_LABEL[sec]+'</p>'
         + '<ul class="glist">' + list.map(function(it){ return itemRowHTML(it); }).join('') + '</ul>';
     });
@@ -895,6 +948,7 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
     paintSegs();
     renderActive();
     renderGot();
+    renderRemembered();
     renderPantry();
   }
 
@@ -926,6 +980,12 @@ h1{font-family:"Grandstander","Nunito",sans-serif;font-weight:800;font-size:clam
   });
   document.getElementById('gotToggle').addEventListener('click', function(){
     state.gotOpen = !state.gotOpen; saveLocal(); renderGot();
+  });
+  document.getElementById('rememberedToggle').addEventListener('click', function(){
+    state.rememberedOpen = !state.rememberedOpen; saveLocal(); renderRemembered();
+  });
+  document.getElementById('pantryToggle').addEventListener('click', function(){
+    state.pantryOpen = !state.pantryOpen; saveLocal(); renderPantry();
   });
   document.getElementById('pantryAddForm').addEventListener('submit', function(e){
     e.preventDefault();
